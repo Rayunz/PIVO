@@ -1,5 +1,8 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
+  "16× anisotropic filtering": "16× 各向异性过滤",
+  "Sharpens angled textures such as roads. May increase GPU load.": "让斜视时的道路等纹理更清晰。可能增加 GPU 负载。",
+  "Updates the camera just before display. Use NVIDIA RTX with Frame Generation off.": "在显示前更新视角。请使用 NVIDIA RTX 并关闭帧生成。",
   "Fast BC7 texture decoding": "快速解码 BC7 纹理",
   "Use BMI2 when loading new textures. Falls back to standard decoding on unsupported CPUs.": "加载新纹理时使用 BMI2。不支持 BMI2 的处理器会使用标准解码方式。",
   "Prioritize large render tasks": "优先处理大型渲染任务",

@@ -4,6 +4,8 @@ mod bindings;
 mod config;
 mod cpu;
 mod hardware;
+#[path = "../../../crates/larp-gpu/src/framewarp/discovery.rs"]
+mod latewarp;
 mod mods;
 mod pcsetup;
 mod process;
@@ -176,6 +178,20 @@ async fn install_update(app: AppHandle, state: State<'_, Launcher>, version: Str
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn frame_warp_available(larp_exe: PathBuf, game_dir: PathBuf) -> Reply<bool> {
+    async_runtime::spawn_blocking(move || {
+        let Ok(root) = process::runtime_dir(&larp_exe) else { return false };
+        let dirs = [
+            process::resolve_runtime_dir(&root, &game_dir, "dlss", "nvngx_dlss.dll"),
+            process::resolve_runtime_dir(&root, &game_dir, "streamline", "sl.interposer.dll"),
+        ];
+        latewarp::find(&root, dirs).is_some()
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -487,6 +503,7 @@ fn main() {
             start_process,
             stop_process,
             check_update,
+            frame_warp_available,
             install_update,
             runtime_status,
             install_runtimes,

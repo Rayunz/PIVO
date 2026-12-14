@@ -34,7 +34,7 @@ pub enum Target {
     /// 2 on with boost.
     Reflex,
     /// Native experimental Frame Warp & Async Reprojection (`larp_gpu::framewarp`):
-    /// 0 off (default), 1 auto (NVIDIA Reflex 2 / Native), 2 nvidia, 3 native, 4 async.
+    /// 0 off (default), 1 NVIDIA Reflex 2 Frame Warp.
     FrameWarp,
     /// What answers the title's upscaler (`larp_gpu::dlss`): 0 the
     /// title's own, 1 DLSS, 2 FSR.
@@ -279,12 +279,6 @@ pub struct Setting {
 }
 
 impl Setting {
-    /// Parsed and preserved in settings.ini, never listed by either settings UI.
-    pub const fn ini_only(&self) -> bool {
-        matches!(self.target, Target::FrameWarp)
-    }
-
-
     /// Whether the option is given at the launch alone, by its environment
     /// variable: the output size, which the launcher passes through
     /// `LARP_RESOLUTION` instead of writing into `settings.ini`.
@@ -934,7 +928,7 @@ mod tests {
         assert_eq!(def.page, Page::Picture);
         assert_eq!(def.target, Target::PanelScale);
         assert_eq!(def.target.layer_default(), Some("100%"));
-        assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
+        assert!(!def.target.in_block() && !def.at_launch());
         assert_eq!(def.when, When::Now);
         assert_eq!(def.env, Some("LARP_PANEL_SCALE"));
         assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);

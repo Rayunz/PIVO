@@ -90,6 +90,7 @@ pub struct LaunchOptions {
     pub dlss_int8: String,
     pub rt: String,
     pub mip_bias: Option<f32>,
+    pub anisotropy_16x: bool,
     pub subrender_workers: u8,
     pub fast_bc7: bool,
     pub largest_first: bool,
@@ -132,6 +133,7 @@ impl Default for LaunchOptions {
             dlss_int8: "off".into(),
             rt: "hardware".into(),
             mip_bias: None,
+            anisotropy_16x: false,
             // Five preserves the async queue on all supported vendors.
             subrender_workers: 5,
             fast_bc7: true,

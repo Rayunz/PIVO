@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
@@ -115,7 +115,7 @@ pub fn init_from_env() {
     });
 }
 
-/// Selected only by the manual frame_warp entry in settings.ini.
+/// Shared by the launcher, settings.ini and the live F10 menu.
 pub fn set_mode(mode: Mode) {
     init_from_env();
     let prev = MODE.swap(mode as u8, Ordering::AcqRel);
@@ -140,6 +140,15 @@ pub fn mode() -> Mode {
 #[inline]
 pub fn active() -> bool {
     MODE.load(Ordering::Relaxed) != Mode::Off as u8
+        && larp_shader::emit::host_nvidia()
+        && available()
+        && !crate::xefg::presents()
+        && (crate::dlssfg::generated_each() == 0 || WITH_FG.load(Ordering::Relaxed))
+}
+
+fn available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| latewarp_dll_path().is_some())
 }
 
 /// Whether `dlssfg::dispatched` should capture depth + camera inputs for Frame Warp.
@@ -188,11 +197,20 @@ pub(crate) fn overlay_stats() -> Option<OverlayStats> {
 
 /// Live status string for the in-game F10 menu.
 pub fn status() -> String {
-    if !active() {
+    if mode() == Mode::Off {
         return String::new();
     }
-    if ACTIVE_BACKEND.load(Ordering::Relaxed) == 0 && latewarp_dll_path().is_none() {
+    if !larp_shader::emit::host_nvidia() {
+        return "Requires NVIDIA RTX".to_owned();
+    }
+    if !available() {
         return "nvngx_latewarp.dll not found (place in dlss/ or streamline/)".to_owned();
+    }
+    if !active() {
+        return "Reflex 2 paused (disable Frame Generation)".to_owned();
+    }
+    if ACTIVE_BACKEND.load(Ordering::Relaxed) == 0 {
+        return "Reflex 2 waiting for NGX and camera input".to_owned();
     }
     if !TRUSTED_NOW.load(Ordering::Relaxed) {
         return "NVIDIA Reflex 2 (calibrating camera...)".to_owned();
@@ -887,62 +905,18 @@ fn to_f32_16(m: &[[f64; 4]; 4]) -> [f32; 16] {
 // 3. NVIDIA Reflex 2 (`nvngx_latewarp.dll`) Discovery & Direct NGX Backend
 // ============================================================================
 
-/// Searches standard VODKA and NVIDIA NGX folders for `nvngx_latewarp.dll`.
+mod discovery;
+
+/// Searches PIVO and NVIDIA NGX folders for `nvngx_latewarp.dll`.
 pub fn latewarp_dll_path() -> Option<PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
-            let mut candidates: Vec<PathBuf> = Vec::new();
-            for var in ["LARP_LATEWARP_PATH", "LARP_DLSS_PATH", "LARP_STREAMLINE_DIR"] {
-                if let Ok(val) = std::env::var(var) {
-                    let trimmed = val.trim();
-                    if !trimmed.is_empty() {
-                        candidates.push(PathBuf::from(trimmed));
-                    }
-                }
-            }
-            if let Ok(exe) = std::env::current_exe()
-                && let Some(dir) = exe.parent()
-            {
-                candidates.push(dir.to_path_buf());
-                candidates.push(dir.join("dlss"));
-                candidates.push(dir.join("streamline"));
-            }
-            for dir in &candidates {
-                let dll = dir.join("nvngx_latewarp.dll");
-                if dll.is_file() {
-                    return Some(dll);
-                }
-            }
-            let ota_root = Path::new(r"C:\ProgramData\NVIDIA\NGX\models\latewarp");
-            if let Some(found) = find_file_recursive(ota_root, "nvngx_latewarp.dll", 4) {
-                return Some(found);
-            }
-            None
+            let exe = std::env::current_exe().ok()?;
+            let dirs = ["LARP_DLSS_PATH", "LARP_STREAMLINE_DIR"].map(|k| std::env::var_os(k).map(PathBuf::from));
+            discovery::find(exe.parent()?, dirs)
         })
         .clone()
-}
-
-fn find_file_recursive(dir: &Path, target: &str, max_depth: usize) -> Option<PathBuf> {
-    if max_depth == 0 || !dir.is_dir() {
-        return None;
-    }
-    let entries = std::fs::read_dir(dir).ok()?;
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.is_file()
-            && p.file_name()
-                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(target))
-        {
-            return Some(p);
-        }
-        if p.is_dir()
-            && let Some(hit) = find_file_recursive(&p, target, max_depth - 1)
-        {
-            return Some(hit);
-        }
-    }
-    None
 }
 
 /// Directory containing `nvngx_latewarp.dll`, used by `dlss::prepare` to add it

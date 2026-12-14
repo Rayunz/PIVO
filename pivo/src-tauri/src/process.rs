@@ -211,7 +211,7 @@ pub fn runtime_dir(exe: &Path) -> Result<PathBuf> {
         .to_owned())
 }
 
-fn resolve_runtime_dir(root: &Path, game_dir: &Path, subdir: &str, marker: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_runtime_dir(root: &Path, game_dir: &Path, subdir: &str, marker: &str) -> Option<PathBuf> {
     [root.join(subdir), game_dir.join("bin").join(subdir)]
         .into_iter()
         .find(|dir| dir.join(marker).is_file())
@@ -329,6 +329,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_LIGHTBAR",
     "LARP_MIP_BIAS",
+    "LARP_AF_16X",
     "LARP_KEPT_MIPS_MB",
     "LARP_DSTORAGE_CACHE_GB",
 ];
@@ -548,6 +549,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if let Some(bias) = launch.mip_bias {
         child.env("LARP_MIP_BIAS", bias.to_string());
+    }
+    if launch.anisotropy_16x {
+        child.env("LARP_AF_16X", "1");
     }
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());
@@ -2187,6 +2191,7 @@ mod tests {
         launch.ds_trigger_strength = "weak".into();
         launch.ds_lightbar = "off".into();
         launch.mip_bias = Some(-0.5);
+        launch.anisotropy_16x = true;
         launch.kept_mips_mb = Some(1024);
         launch.dstorage_cache_gb = Some(4);
         launch.largest_first = true;
@@ -2201,6 +2206,7 @@ mod tests {
             assert!(env(&prep, name).is_some(), "{name}");
             assert_eq!(env(&prep, name), env(&child, name), "{name}");
         }
+        assert_eq!(env(&child, "LARP_AF_16X"), Some("1".into()));
         assert_eq!(env(&child, "LARP_BCPACK_BC7"), Some("fast".into()));
         assert_eq!(env(&child, "LARP_THIN_LARGEST_FIRST"), Some("1".into()));
         let set: Vec<String> = child

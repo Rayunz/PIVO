@@ -1,5 +1,8 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
+  "16× anisotropic filtering": "Анизотропная фильтрация 16×",
+  "Sharpens angled textures such as roads. May increase GPU load.": "Повышает чёткость текстур под углом, например на дорогах. Может увеличить нагрузку на видеокарту.",
+  "Updates the camera just before display. Use NVIDIA RTX with Frame Generation off.": "Уточняет поворот камеры перед выводом кадра. Нужна NVIDIA RTX с выключенной генерацией кадров.",
   "Aircraft Pitch Forward": "Опустить нос",
   "Lower the nose. Bind both pitch directions to use forward/back for throttle.": "Опускает нос. Назначьте обе клавиши тангажа, чтобы управлять тягой клавишами движения вперёд и назад.",
   "Aircraft Pitch Back": "Поднять нос",

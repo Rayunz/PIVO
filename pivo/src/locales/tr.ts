@@ -1,4 +1,7 @@
 export default {
+  "16× anisotropic filtering": "16× anizotropik filtreleme",
+  "Sharpens angled textures such as roads. May increase GPU load.": "Yol gibi eğik açıdan görülen dokuları netleştirir. GPU yükünü artırabilir.",
+  "Updates the camera just before display. Use NVIDIA RTX with Frame Generation off.": "Görüntülenmeden hemen önce kamerayı günceller. NVIDIA RTX kullanın ve kare oluşturmayı kapatın.",
   "Fast BC7 texture decoding": "Hızlı BC7 doku çözme",
   "Use BMI2 when loading new textures. Falls back to standard decoding on unsupported CPUs.": "Yeni dokuları yüklerken BMI2 kullanır. Desteklemeyen işlemcilerde standart yöntem kullanılır.",
   "Prioritize large render tasks": "Büyük çizim işlerine öncelik ver",

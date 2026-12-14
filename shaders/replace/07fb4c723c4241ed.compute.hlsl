@@ -123,10 +123,15 @@ void main(uint3 group : SV_GroupID, uint3 tid : SV_GroupThreadID)
     uint y = (row << 4u) + tid.y;               // 0xa8
     uint x = ((tile << 4u) & 0xffff0u) + tid.x; // 0x98, 0xa0, 0xb0
 
+    // MiniXS 4265fff: edge tiles include lanes outside the facing texture.
+    // They must contribute zero and still reach the group barrier below.
+    uint w, h, levels;
+    facing_tex.GetDimensions(0u, w, h, levels);
+    bool inside = x < w && y < h;
     ByteAddressBuffer vols = ResourceDescriptorHeap[min(ve, NULL_SLOT)];
     uint vs = view_shifts.Load(min(ve, 2097151u) << 2u);
-    uint n = vols.Load(vs);                     // 0xb4
-    uint facing = asuint(facing_tex.Load(int3(uint2(x, y), 0)).x);                      // 0xbc
+    uint n = inside ? vols.Load(vs) : 0u;       // 0xb4
+    uint facing = inside ? asuint(facing_tex.Load(int3(uint2(x, y), 0)).x) : 0u;         // 0xbc
 
     uint t;
     if (n == 0u)                                // 0xc8
@@ -135,10 +140,6 @@ void main(uint3 group : SV_GroupID, uint3 tid : SV_GroupThreadID)
     }
     else
     {
-        uint w, h, levels;
-        facing_tex.GetDimensions(0u, w, h, levels);
-        w = ((w - 1u) & 0xffffu) + 1u;          // 0xdc, 0xe8, 0xf8, 0x100, 0x10c, 0x114
-        h = ((h - 1u) & 0xffffu) + 1u;          // 0xe0, 0xf4, 0xfc
         float fy = float(y);                    // 0x110
         float fx = float(x);                    // 0x118
         float rh = 1.0f / float(h);     // 0x120
@@ -197,7 +198,7 @@ void main(uint3 group : SV_GroupID, uint3 tid : SV_GroupThreadID)
     InterlockedOr(words[tid.x], t << s);            // 0x290
     GroupMemoryBarrierWithGroupSync();              // 0x298, 0x29c
 
-    if (first_row)                                  // 0x2a0
+    if (first_row && inside)                        // 0x2a0
     {
         uint mask_word = words[tid.x + 16u];        // 0x2b0
         uint term_word = words[tid.x];              // 0x2b8

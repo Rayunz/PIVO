@@ -156,6 +156,8 @@ let updateInstalling = false
 let updateRevision = 0
 let packages: Package[] = []
 let runtimesChecked = false
+let latewarpFound: boolean | undefined
+let latewarpRequest = 0
 let runtimeRequest = 0
 let settingsRequest = 0
 type CacheEdit = { value: string; saved?: Promise<boolean> }
@@ -417,6 +419,15 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   const fgOff = fg === 'default' || fg === 'off'
   const gen = settingValue('frame_generator')
 
+  if (key === 'frame_warp') {
+    // Always allow a previously saved choice to be switched off.
+    const disabled = settingValue(key) !== 'on'
+    if (!isNvidiaGpu()) return { disabled, offHint: t('Missing: {0}', 'NVIDIA RTX') }
+    if (latewarpFound === undefined) return { disabled, offHint: t('Checking…') }
+    if (!latewarpFound) return { disabled, offHint: t('Missing: {0}', 'dlss/nvngx_latewarp.dll') }
+    if (!fgOff) return { disabled, offHint: `${t('Frame generation')} → ${t('Off')}` }
+    if (up === 'off') return { disabled, offHint: t('Choose DLSS, FSR or XeSS to adjust this.') }
+  }
   if (!isNvidiaGpu() && ['dlssPreset', 'dlssInt8', 'ray_reconstruction', 'reflex', 'mfgUnlocker', 'useMfgUnlocker'].includes(key)) {
     return { disabled: true, offHint: t('DLSS needs an RTX card. FSR works on most GPUs.') }
   }
@@ -1444,7 +1455,7 @@ function renderTitleSettingRow(def: Definition): string {
   const modified = isRes ? isLaunchModified('resolution') : isTitleModified(def.key)
   const dim = getFieldDimState(def.key)
   const id = 'setting-' + def.key
-  const desc = dim.disabled && dim.offHint ? dim.offHint
+  const desc = (dim.disabled || def.key === 'frame_warp') && dim.offHint ? dim.offHint
     : def.key === 'upscaler_mode' && isSeriesS() && !nativeAvailable()
       ? 'Series S DLAA requires DLSS and a resolution up to 2560×1440.'
       : friendlyDescriptions[def.key] ?? def.description
@@ -3288,6 +3299,16 @@ async function stopProcess(): Promise<void> {
   }
 }
 
+async function refreshFrameWarp(): Promise<void> {
+  const request = ++latewarpRequest
+  const { larpExe, gameDir } = config.paths
+  const found = await invoke<boolean>('frame_warp_available', { larpExe, gameDir }).catch(() => false)
+  if (request !== latewarpRequest || larpExe !== config.paths.larpExe || gameDir !== config.paths.gameDir) return
+  if (found === latewarpFound) return
+  latewarpFound = found
+  if (tab === 'Settings' && settingsTab === 'upscaling') drawSettingsTabContent()
+}
+
 async function refreshRuntimes(rerender = true): Promise<void> {
   const request = ++runtimeRequest
   runtimeLoading = true
@@ -4249,6 +4270,7 @@ function wireEvents(): void {
       } else if (button.dataset.settingsTab) {
         capturingBind = null
         settingsTab = button.dataset.settingsTab as SettingsTab
+        if (settingsTab === 'upscaling') void refreshFrameWarp()
         drawSettingsTabContent()
         const canvas = el('canvas')
         if (canvas) canvas.scrollTop = 0
@@ -4828,6 +4850,7 @@ async function main(): Promise<void> {
   }
 
   void refreshReady()
+  void refreshFrameWarp()
   void refreshSettings()
   void refreshBindings()
   if (config.paths.larpExe) {

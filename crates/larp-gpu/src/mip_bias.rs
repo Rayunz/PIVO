@@ -210,9 +210,19 @@ pub(crate) fn adjust_console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
     adjust(crate::sampler::console(words))
 }
 
-/// The sampler the title made, with the switch's offset on its bias. Off (the
-/// default): `desc` as it came, at the cost of one `OnceLock` read.
+// Only raise the ceiling on ordinary anisotropic texture samplers. Keep
+// comparison maps, reduction filters, point and fixed-LOD samplers intact.
+fn anisotropy(mut desc: D3D12_SAMPLER_DESC, enabled: bool) -> D3D12_SAMPLER_DESC {
+    if enabled && desc.Filter == D3D12_FILTER_ANISOTROPIC && desc.MinLOD < desc.MaxLOD {
+        desc.MaxAnisotropy = 16;
+    }
+    desc
+}
+
+/// Apply the two independent texture filtering options to both sampler paths.
 pub(crate) fn adjust(desc: D3D12_SAMPLER_DESC) -> D3D12_SAMPLER_DESC {
+    static AF: OnceLock<bool> = OnceLock::new();
+    let desc = anisotropy(desc, *AF.get_or_init(|| std::env::var("LARP_AF_16X").as_deref() == Ok("1")));
     let mode = mode();
     if mode == Mode::Off {
         return desc;
@@ -254,6 +264,19 @@ mod tests {
         w[10] = 1000.0f32.to_bits();
         words(&mut w);
         crate::sampler::console(&w)
+    }
+
+    #[test]
+    fn anisotropy_respects_filter_kind_and_fixed_lods() {
+        let mut s = desc(|w| { w[1] = 3; w[13] = 4; });
+        assert_eq!(anisotropy(s, false).MaxAnisotropy, 4);
+        assert_eq!(anisotropy(s, true).MaxAnisotropy, 16);
+        s.Filter = D3D12_FILTER_COMPARISON_ANISOTROPIC;
+        assert_eq!(anisotropy(s, true).MaxAnisotropy, 4);
+        s.Filter = D3D12_FILTER_ANISOTROPIC;
+        s.MaxLOD = s.MinLOD;
+        assert_eq!(anisotropy(s, true).MaxAnisotropy, 4);
+        assert_eq!(anisotropy(desc(|_| {}), true).MaxAnisotropy, 1);
     }
 
     #[test]

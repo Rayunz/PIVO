@@ -1,4 +1,7 @@
 export default {
+  "16× anisotropic filtering": "Filtro anisotropico 16×",
+  "Sharpens angled textures such as roads. May increase GPU load.": "Rende più nitide le texture viste di sbieco, come le strade. Può aumentare il carico della GPU.",
+  "Updates the camera just before display. Use NVIDIA RTX with Frame Generation off.": "Aggiorna la visuale appena prima di mostrare il fotogramma. Usa NVIDIA RTX con la generazione dei fotogrammi disattivata.",
   "Fast BC7 texture decoding": "Decodifica rapida delle texture BC7",
   "Use BMI2 when loading new textures. Falls back to standard decoding on unsupported CPUs.": "Usa BMI2 per caricare nuove texture. Le CPU senza BMI2 usano la decodifica standard.",
   "Prioritize large render tasks": "Priorità alle attività di rendering più pesanti",

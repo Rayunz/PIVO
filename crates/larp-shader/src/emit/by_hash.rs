@@ -261,6 +261,12 @@ pub(super) fn current_hash() -> u64 {
     HASH.get()
 }
 
+/// larp-amd 3b762b7, issue #13. A compute branch joins a valid descriptor
+/// with zero in other lanes. RDNA 2 needs the mark even after uniformity analysis.
+pub(super) fn rdna2_divergent_heap() -> bool {
+    current_hash() == 0x3e28_ebd6_128b_d351 && super::lower::host_is_rdna2()
+}
+
 /// What is done differently for a program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rule {

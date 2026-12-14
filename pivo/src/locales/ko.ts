@@ -1,6 +1,9 @@
 // Full Korean (ko) launcher translations for PIVO.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "16× anisotropic filtering": "16× 이방성 필터링",
+  "Sharpens angled textures such as roads. May increase GPU load.": "도로처럼 비스듬히 보이는 텍스처를 선명하게 합니다. GPU 부하가 증가할 수 있습니다.",
+  "Updates the camera just before display. Use NVIDIA RTX with Frame Generation off.": "화면 표시 직전에 카메라를 갱신합니다. NVIDIA RTX에서 프레임 생성을 끄고 사용하세요.",
   "Fast BC7 texture decoding": "BC7 텍스처 고속 디코딩",
   "Use BMI2 when loading new textures. Falls back to standard decoding on unsupported CPUs.": "새 텍스처를 불러올 때 BMI2를 사용합니다. 지원하지 않는 CPU에서는 기본 방식으로 디코딩합니다.",
   "Prioritize large render tasks": "대규모 렌더링 작업 우선 처리",

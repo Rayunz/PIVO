@@ -1,6 +1,9 @@
 // Traduction française du lanceur PIVO.
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
+  "16× anisotropic filtering": "Filtrage anisotrope 16×",
+  "Sharpens angled textures such as roads. May increase GPU load.": "Améliore la netteté des textures vues de biais, comme les routes. Peut augmenter la charge du GPU.",
+  "Updates the camera just before display. Use NVIDIA RTX with Frame Generation off.": "Actualise la caméra juste avant l’affichage. Utilisez une NVIDIA RTX et désactivez la génération d’images.",
   "Fast BC7 texture decoding": "Décodage rapide des textures BC7",
   "Use BMI2 when loading new textures. Falls back to standard decoding on unsupported CPUs.": "Charger les nouvelles textures avec BMI2. Les processeurs sans BMI2 utilisent le décodage standard.",
   "Prioritize large render tasks": "Priorité aux tâches de rendu lourdes",

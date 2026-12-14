@@ -284,6 +284,12 @@ export const launchFields: LaunchFieldMeta[] = [
     ],
   },
   {
+    key: 'anisotropy16x',
+    label: '16× anisotropic filtering',
+    description: 'Sharpens angled textures such as roads. May increase GPU load.',
+    control: 'toggle',
+  },
+  {
     key: 'mipBias',
     label: 'Texture Mip Bias',
     description: 'Lower values sharpen textures but may cause shimmer.',
@@ -471,6 +477,7 @@ export const graphicsTabFields: string[] = [
   'vsync',
   'frame_rate',
   'texture_detail',
+  'anisotropy16x',
   'gamma',
   'first_person',
   'first_person_fov',
@@ -505,6 +512,7 @@ export const upscalingTabFields: string[] = [
   'frame_generator',
   'useMfgUnlocker',
   'reflex',
+  'frame_warp',
 ]
 
 /** Game & everyday paths tab (launch preference + core user directories). */
@@ -551,6 +559,7 @@ export const friendlyDescriptions: Record<string, string> = {
   frame_generation: 'Adds extra frames for smoother motion.',
   frame_generator: 'DLSS needs an RTX card. FSR works on most GPUs.',
   reflex: 'Reduces the delay between input and what you see.',
+  frame_warp: 'Updates the camera just before display. Use NVIDIA RTX with Frame Generation off.',
   texture_detail: 'Lower this if you run out of video memory.',
   motion_blur: 'Blurs movement to make it look smoother.',
   depth_of_field: 'Blurs objects outside the focus area.',
@@ -581,6 +590,7 @@ export interface SegmentedOption {
 // These two settings already present "default" and "off" as one position.
 // Keep their distinct write values. Other off/on definitions also expose Auto.
 export const titleSwitchOff: Partial<Record<string, string>> = {
+  frame_warp: 'off',
   hdr: 'default',
   first_person: 'off',
   ray_reconstruction: 'off',

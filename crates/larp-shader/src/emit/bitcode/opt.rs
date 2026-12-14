@@ -12073,6 +12073,7 @@ impl Module {
     ///   hold `v`. (A pixel wave may be all helper lanes, which no wave
     ///   operation counts; there the calls stay as written.)
     fn fold_uniform_wave_reads(&mut self) -> bool {
+        let preserve_heap_index = crate::emit::by_hash::rdna2_divergent_heap();
         let (strict, nvidia) = self.wave_uniform_mode();
         let facts = self.wave_uniformity_impl(false);
         let active_facts = (strict && self.pixel_stage).then(|| self.wave_uniformity_impl(true));
@@ -12152,6 +12153,7 @@ impl Module {
                 repl[id] = Some(arg);
                 any_repl = true;
             } else if short == "createHandleFromHeap"
+                && !preserve_heap_index
                 && !keep_nu[id]
                 && let Some(&idx) = args.get(1)
                 && let Some(&nu) = args.get(3)

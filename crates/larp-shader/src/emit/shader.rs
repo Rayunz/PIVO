@@ -889,6 +889,7 @@ impl Shader {
         nonuniform: bool,
         props: (u32, u32),
     ) -> V {
+        let nonuniform = nonuniform || (!matches!(index, V::Const(_)) && super::by_hash::rdna2_divergent_heap());
         let index = if self.pixel
             && !nonuniform
             && !matches!(index, V::Const(_))

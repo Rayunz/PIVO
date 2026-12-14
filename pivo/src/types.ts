@@ -47,6 +47,7 @@ export interface LaunchOptions {
   dlssInt8: string
   rt: string
   mipBias: number | null
+  anisotropy16x: boolean
   subrenderWorkers: number
   fastBc7: boolean
   largestFirst: boolean

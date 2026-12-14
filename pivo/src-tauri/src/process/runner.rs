@@ -291,11 +291,21 @@ impl Runner {
             }
             Kind::Shaders | Kind::Profile => {}
         };
+        let mut model_dirs = Vec::new();
+        if kind == Kind::Play && config.launch.disable_dlss_nr && !crate::platform::WRAPPED {
+            for key in ["LARP_DLSS_PATH", "LARP_STREAMLINE_DIR"] {
+                if let Some(dir) = without_neural_model(&mut first, key, root)? {
+                    model_dirs.push(dir);
+                }
+            }
+            output.note("DLSS 5 disabled for this run. Neural rendering is locked off in F10.");
+        }
         let report = self.execute(
             first,
             output,
             kind == Kind::Play && config.launch.auto_minimize,
         )?;
+        drop(model_dirs);
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
             && !self.active.lock().unwrap().cancelled

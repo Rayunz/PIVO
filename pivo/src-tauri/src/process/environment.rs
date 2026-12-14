@@ -76,6 +76,7 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_XESS_FG",
     "LARP_MFG_UNLOCKER",
     "LARP_DLSS_PRESET",
+    "LARP_DLSS_NR",
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_OWNED",
@@ -400,6 +401,9 @@ pub(super) fn build(
         .env("LARP_THIN_LARGEST_FIRST", if launch.largest_first { "1" } else { "0" });
     if launch.dlss_preset != DEFAULT {
         child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
+    }
+    if launch.disable_dlss_nr {
+        child.env("LARP_DLSS_NR", "off");
     }
     let owned = [
         (launch.ultimate_edition, "9PN4LLBR8RCH"),

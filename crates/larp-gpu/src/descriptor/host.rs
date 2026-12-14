@@ -320,11 +320,14 @@ pub(crate) fn probe_view_limit() {
 /// UAVs' one-view tables and the runs of title memory's copies
 /// (`crate::memory`). A list holds the slots it took until its submissions
 /// have run, or it is reset or released.
-const SINGLES: u32 = 1 << 17;
+// Large streaming frames can exhaust 128K dynamic views before the
+// lighting passes run. Split the same 384K between both allocators, keeping
+// the title clamp and raw heap slot baked into replacement shaders fixed.
+const SINGLES: u32 = 192 * 1024;
 
 /// The slots of the view heap made first that hold the staged views
 /// (`super::stage`), past the single slots.
-const STAGED: u32 = 1 << 18;
+const STAGED: u32 = 384 * 1024 - SINGLES;
 
 /// Where the title's slots end in a host view heap of
 /// `size` slots whose last one is null. The slot there is null too, what
@@ -1256,7 +1259,7 @@ impl HostHeap {
         let preferred = batch_size(n, preferred, free, self.dynamic);
         let Some((first, n)) = take(preferred).or_else(|| (preferred != n).then(|| take(n)).flatten()) else {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| tracing::warn!(n, "dynamic descriptor slots: no free run, what asked for it is not made"));
+            ONCE.call_once(|| tracing::warn!(n, free, capacity = self.dynamic, "dynamic descriptor slots: no free run, what asked for it is not made"));
             #[cfg(feature = "diagnostics")]
             {
                 use crate::copystat::{C, add};
@@ -4950,6 +4953,20 @@ mod tests {
     }
 
     #[test]
+    fn portable_heap_keeps_shader_slots_during_a_large_frame() {
+        assert_eq!(title_end(PORTABLE_VIEWS), 606_782);
+        let mut slots = DynamicSlots::new(SINGLES, 1);
+        // An outstanding frame can still hold the old pool while the next
+        // records 44-view tables. Both must fit without touching staging.
+        assert_eq!(slots.take(131_071), Some(1));
+        for i in 0..1024 {
+            assert_eq!(slots.take(44), Some(131_072 + 44 * i));
+        }
+        assert_eq!(slots.clear_range_count(1, 131_072), 131_071);
+        assert_eq!(slots.take(131_071), Some(1));
+    }
+
+    #[test]
     fn dynamic_slots_single_and_runs_across_words() {
         let mut s = DynamicSlots::new(130, 2);
         // Fixed slots 0..2 are reserved; first allocation starts at 2.
@@ -5020,7 +5037,8 @@ mod tests {
 // Shrink reservations before single-slot requests can fragment the last
 // available bundle runs. Never move the boundary of the guest view heap.
 fn batch_size(min: u32, preferred: u32, free: u32, capacity: u32) -> u32 {
-    if free <= capacity / 4 {
+    // A second large table cannot fit in the tail of this reservation.
+    if min > preferred / 2 || free <= capacity / 4 {
         min
     } else if free <= capacity / 2 {
         min.max(preferred / 2)

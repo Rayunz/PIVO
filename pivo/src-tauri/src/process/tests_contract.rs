@@ -145,6 +145,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         vice_city_pack: true,
         dlss_preset: "K".into(),
         dlss_int8: "m-int8".into(),
+        disable_dlss_nr: true,
         mip_bias: Some(-0.5),
         fast_bc7: false,
         largest_first: true,
@@ -227,6 +228,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         ("LARP_BCPACK_BC7", "off"),
         ("LARP_THIN_LARGEST_FIRST", "1"),
         ("LARP_DLSS_PRESET", "K"),
+        ("LARP_DLSS_NR", "off"),
         ("LARP_DSTORAGE_CACHE_GB", "0"),
         ("LARP_DS_HAPTICS", "0"),
         ("LARP_DS_LIGHTBAR", "amber"),
@@ -467,7 +469,7 @@ fn explicit_profile_and_play_probe_have_different_guards_and_environments() {
 // Independent snapshot, including launch settings supplied by the shared title schema.
 const MANAGED: &str = "
     LOG GAME_DIR CACHE_DIR SHADER_REPLACE DATA_DIR DLSS_PATH FSR_PATH XESS_PATH
-    STREAMLINE_DIR MNK_BINDINGS OVERLAY_THEME XESS_FG MFG_UNLOCKER DLSS_PRESET
+    STREAMLINE_DIR MNK_BINDINGS OVERLAY_THEME XESS_FG MFG_UNLOCKER DLSS_PRESET DLSS_NR
     DLSS_INT8 DLSS_INT8_DIR OWNED RT SUBRENDER_WORKERS LAZY_PIPELINES PERF_OVERLAY
     HIDE_PIPELINE_BANNER GAME_LANGUAGE ULTRAWIDE MODS_DIR NO_TEARING VSYNC ASYNC_COMPUTE
     WEATHER_FIX DS_TRIGGERS DS_HAPTICS DS_TRIGGER_STRENGTH DS_LIGHTBAR MIP_BIAS AF_16X BCPACK_BC7 THIN_LARGEST_FIRST

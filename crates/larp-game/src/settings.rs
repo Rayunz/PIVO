@@ -521,7 +521,7 @@ pub const SETTINGS: &[Setting] = &[
         target: Target::NeuralRendering,
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
-        env: None,
+        env: Some("LARP_DLSS_NR"),
     },
     Setting {
         key: "neural_rendering_scale",

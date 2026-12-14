@@ -262,6 +262,12 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [['0', 'Auto'], ...pairChoices('5', '6', '7', '8')],
   },
   {
+    key: 'disableDlssNr',
+    label: 'Fully disable DLSS 5',
+    description: 'Skip neural rendering and lock it off in F10 on the next launch. Keeps DLSS upscaling and frame generation available.',
+    control: 'toggle',
+  },
+  {
     key: 'dlssPreset',
     label: 'DLSS model preset',
     description: 'Changes how DLSS rebuilds the image. Leave on Auto if unsure.',
@@ -518,6 +524,7 @@ export const upscalingTabFields: string[] = [
   'upscaler',
   'upscaler_mode',
   'ray_reconstruction',
+  'disableDlssNr',
   'neural_rendering',
   'neural_rendering_scale',
   'upscaler_sharpening',

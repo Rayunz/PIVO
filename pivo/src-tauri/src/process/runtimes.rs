@@ -1,5 +1,41 @@
 use super::*;
 
+/// NGX discovers *all* models in the paths passed to Streamline, even when
+/// the engine never requests feature 18. Give it a private directory for
+/// this run, leaving the installed files available for the next launch.
+pub(super) fn without_neural_model(
+    command: &mut Command,
+    key: &str,
+    root: &Path,
+) -> Result<Option<tempfile::TempDir>> {
+    let Some(source) = command.get_envs().find_map(|(name, value)| {
+        if name == key { value.map(PathBuf::from) } else { None }
+    }) else { return Ok(None) };
+    if !source.join("nvngx_dlssnr.dll").try_exists()? {
+        return Ok(None);
+    }
+    // Keep the path stable for the pipeline manifest. Never reuse a folder
+    // left by a crashed or concurrent launcher.
+    let prefix = format!(".pivo-base-{key}");
+    let clean = tempfile::Builder::new().prefix(&prefix).rand_bytes(0).tempdir_in(root)
+        .or_else(|_| tempfile::Builder::new().prefix(&prefix).tempdir_in(root))?;
+    for entry in fs::read_dir(&source)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy().eq_ignore_ascii_case("nvngx_dlssnr.dll")
+            || !entry.file_type()?.is_file()
+        {
+            continue;
+        }
+        let dest = clean.path().join(name);
+        if fs::hard_link(entry.path(), &dest).is_err() {
+            fs::copy(entry.path(), &dest)?;
+        }
+    }
+    command.env(key, clean.path());
+    Ok(Some(clean))
+}
+
 pub fn runtime_dir(exe: &Path) -> Result<PathBuf> {
     config::validate_path("larpExe", exe)?;
     Ok(exe

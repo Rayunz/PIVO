@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn disabling_nr_isolates_ngx_without_removing_installed_models() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let source = root.join("dlss");
+    fs::create_dir(&source).unwrap();
+    let mut child = command("pivo.exe");
+    let key = "LARP_DLSS_PATH";
+    child.env(key, &source);
+    fs::write(source.join("nvngx_dlss.dll"), b"upscaler").unwrap();
+    assert!(without_neural_model(&mut child, key, root).unwrap().is_none());
+    fs::write(source.join("nvngx_dlssnr.dll"), b"nr").unwrap();
+    let guard = without_neural_model(&mut child, key, root).unwrap().unwrap();
+    let dir = PathBuf::from(child_env(&child, key).unwrap());
+    assert_eq!(fs::read(dir.join("nvngx_dlss.dll")).unwrap(), b"upscaler");
+    assert!(!dir.join("nvngx_dlssnr.dll").exists());
+    drop(guard);
+    assert!(!dir.exists());
+    assert_eq!(fs::read(source.join("nvngx_dlssnr.dll")).unwrap(), b"nr");
+    assert_eq!(fs::read(source.join("nvngx_dlss.dll")).unwrap(), b"upscaler");
+}
+
+#[test]
 fn truekeys_requires_both_loaders_and_the_ini() {
     let temp = tempfile::tempdir().unwrap();
     let game = temp.path();

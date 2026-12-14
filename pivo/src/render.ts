@@ -109,7 +109,7 @@ function selectedRuntimes() {
   return runtimePlan(state.packages, state.hardware, {
     upscaler: settingValue('upscaler'), generator: settingValue('frame_generator'),
     generation: settingValue('frame_generation'), rr: settingValue('ray_reconstruction'),
-    nr: settingValue('neural_rendering'),
+    nr: state.config.launch.disableDlssNr ? 'off' : settingValue('neural_rendering'),
     int8: state.config.launch.dlssInt8 !== 'off', unlocker: state.config.launch.useMfgUnlocker,
   }, state.boot?.platform?.agility)
 }
@@ -225,6 +225,9 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
     if (up === 'off') return { disabled, offHint: t('Choose DLSS, FSR or XeSS to adjust this.') }
   }
   if (key === 'neural_rendering' || key === 'neural_rendering_scale') {
+    if (state.config.launch.disableDlssNr) {
+      return { disabled: true, offHint: t('Locked off by “Fully disable DLSS 5”.') }
+    }
     // A stale preference must always be switchable off. The runtime checks
     // the selected adapter, model signature and driver before collecting guides.
     const enabled = settingValue('neural_rendering') === 'on'
@@ -401,7 +404,8 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
 
 function renderTitleSettingRow(def: Definition): string {
   const isRes = def.launchOnly && def.key === 'resolution'
-  const current = isRes ? state.config.launch.resolution : displayChoice(def.key)
+  const current = isRes ? state.config.launch.resolution
+    : def.key === 'neural_rendering' && state.config.launch.disableDlssNr ? 'off' : displayChoice(def.key)
   const modified = isRes ? isLaunchModified('resolution') : isTitleModified(def.key)
   const dim = getFieldDimState(def.key)
   const id = 'setting-' + def.key

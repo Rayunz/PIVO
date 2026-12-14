@@ -87,8 +87,8 @@ const MAX_RATIO: f32 = 2.0;
 /// Evaluations NGX refuses in a row before neural rendering is given up.
 const GIVE_UP_AFTER: u32 = 8;
 
-// Only settings.ini drives these choices. No shader preparation inputs,
-// polling, global search path changes or environment overrides.
+// Only settings.ini can enable NR. The launcher can pin it off in the
+// settings layer before any runtime checks or guide collection.
 // Zero is off, one is waiting for the runtime check. Values above one
 // identify a specific activation, so a late probe cannot undo an F10 edit.
 const PENDING: u64 = 1;

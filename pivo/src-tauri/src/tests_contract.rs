@@ -80,7 +80,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "console": "series-s", "resolution": "default", "skipIntro": true,
             "streamBudget": null, "cardBudget": null, "keptMipsMb": null,
             "ultimateEdition": false, "viceCityPack": false,
-            "dlssPreset": "default", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
+            "dlssPreset": "default", "dlssInt8": "off", "disableDlssNr": false, "rt": "hardware", "mipBias": null,
             "subrenderWorkers": 0, "anisotropy16x": false, "fastBc7": true, "largestFirst": true, "lazyPipelines": false, "prepareMode": "full",
             "perfOverlay": false, "hidePipelineBanner": false, "autoMinimize": true,
             "gameLanguage": "auto", "ultrawide": false, "disableNativeMods": false,

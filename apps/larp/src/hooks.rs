@@ -2093,6 +2093,78 @@ pub fn view_pool_free(blake3_hex: &str, base: usize) {
     }
 }
 
+// The game's motion filter may postpone upgrades at speed. Start requesting
+// the two nearest bands before crossing their normal thresholds. Don't pull
+// in the distant set or override pressure and explicit lower-detail choices.
+struct DriveStream {
+    motion: usize,
+    pressure: usize,
+    starved: usize,
+}
+
+static DRIVE_STREAM: std::sync::OnceLock<DriveStream> = std::sync::OnceLock::new();
+static DRIVE_LEAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn drive_lead(last: u32, speed: f32, threshold: f32, room: bool) -> u32 {
+    if !room || !speed.is_finite() || !threshold.is_finite() || threshold <= 0.0 {
+        return 0;
+    }
+    // Ramp up before demotion starts. Hold detail through short braking
+    // and cornering, then ease out over 60 ticks rather than switching LOD.
+    if speed >= threshold * 0.65 {
+        (last + 6).min(60)
+    } else if speed < threshold * 0.45 {
+        last.saturating_sub(1)
+    } else {
+        last
+    }
+}
+
+fn update_drive_stream() {
+    let Some(at) = DRIVE_STREAM.get() else { return };
+    let last = DRIVE_LEAD.load(Ordering::Relaxed);
+    // SAFETY: same globals and alignment as texevents::mips. The addresses
+    // come from this build's MipCounts and are sampled between frame graphs.
+    let (speed, threshold, room) = unsafe {
+        (((at.motion + 0x10) as *const f32).read_volatile(),
+         ((at.motion + 0x30) as *const f32).read_volatile(),
+         (at.pressure as *const u8).read_volatile() == 0 && (at.starved as *const u8).read_volatile() == 0)
+    };
+    let next = drive_lead(last, speed, threshold, room && larp_hle::cardmem::can_prefetch_detail());
+    if next != last {
+        DRIVE_LEAD.store(next, Ordering::Relaxed);
+        if next == 60 {
+            static FIRST: std::sync::Once = std::sync::Once::new();
+            FIRST.call_once(|| tracing::info!(speed, threshold, "streaming: early near texture requests active"));
+        }
+    }
+}
+
+fn requested_band(x: f32, thresholds: &[f32], lead: u32) -> u32 {
+    let i = thresholds.iter().position(|&t| t > x).unwrap_or(thresholds.len());
+    let band = 3u32.saturating_sub(i as u32);
+    // Distances are squared. At full lead, 1.96 means 40% farther out.
+    if lead != 0 && (1..=2).contains(&i) && x < thresholds[i - 1] * (1.0 + lead as f32 * 0.016) {
+        band + 1
+    } else {
+        band
+    }
+}
+
+#[test]
+fn driving_lead_keeps_distant_bands_and_respects_pressure() {
+    let t = [100.0, 400.0, 1600.0];
+    assert_eq!(requested_band(150.0, &t, 0), 2);
+    assert_eq!(requested_band(150.0, &t, 60), 3);
+    assert_eq!(requested_band(700.0, &t, 60), 2);
+    assert_eq!(requested_band(1700.0, &t, 60), 0);
+    assert_eq!(requested_band(f32::NAN, &t, 60), 0);
+    assert_eq!(drive_lead(60, 40.0, 20.0, false), 0);
+    assert_eq!(drive_lead(60, 10.0, 20.0, true), 60);
+    assert_eq!(drive_lead(60, 0.0, 20.0, true), 59);
+    assert_eq!(drive_lead(0, 20.0, 0.0, true), 0);
+}
+
 /// In place of `tex_stream_band_from_thresholds(d2, thresholds, n, scale)`:
 /// the title's band (`larp_game::hooks` `Hooks::stream_band` has its
 /// rule), less the levels the texture detail or the streaming pressure asks
@@ -2112,15 +2184,14 @@ pub fn view_pool_free(blake3_hex: &str, base: usize) {
 extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f32) -> u32 {
     let x = d2 * scale;
     // With none the title reads nothing (the pointer need not be one).
-    let i = if n == 0 {
-        0
+    let band = if n == 0 {
+        3
     } else {
         // SAFETY: the title's `n` thresholds, as the function it replaces
         // reads them.
         let thresholds = unsafe { std::slice::from_raw_parts(thresholds, n as usize) };
-        thresholds.iter().position(|&t| t > x).unwrap_or(n as usize)
+        requested_band(x, thresholds, DRIVE_LEAD.load(Ordering::Relaxed))
     };
-    let band = 3u32.saturating_sub(i as u32);
     // The player's texture detail, or the streaming pressure's thinning by
     // distance where that asks for more (`larp_hle::cardmem::band_drop`).
     band.saturating_sub(larp_hle::cardmem::band_drop(band))
@@ -2140,6 +2211,13 @@ pub fn stream_band_choice(blake3_hex: &str, base: usize) {
     match unsafe { larp_loader::replace(base + f.rva, f.entry, stream_band as *const () as usize) } {
         Ok(()) => {
             larp_hle::cardmem::texture_drop_placed();
+            if let Some(m) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.mip_counts.as_ref()) {
+                let _ = DRIVE_STREAM.set(DriveStream {
+                    motion: base + m.motion,
+                    pressure: base + m.pressure,
+                    starved: base + m.starved,
+                });
+            }
             tracing::debug!("hook: tex_stream_band_from_thresholds at title+{:#x} replaced (texture detail)", f.rva);
         }
         Err(e) => tracing::warn!("hook: tex_stream_band_from_thresholds at title+{:#x} not replaced: {e}; {WITHOUT}", f.rva),
@@ -2185,6 +2263,7 @@ extern "system" fn settings_updated(manager: usize) -> u64 {
 /// (`larp_hle::settings::asking`), then the condition answers with what
 /// the set left pending. One argument in rcx; `al` returned.
 extern "system" fn settings_asked(manager: usize) -> u64 {
+    update_drive_stream();
     // SAFETY: the title's settings manager, at the entry of its update's
     // condition.
     unsafe { larp_hle::settings::asking(manager) };

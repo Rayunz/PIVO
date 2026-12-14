@@ -18,6 +18,11 @@ pub(crate) fn preload_limit(low: bool) -> u64 {
 }
 
 pub(crate) fn idle_cache(default: u64, budget: u64, free: u64) -> u64 {
+    // Use spare room on large adapters for textures released while driving.
+    // Never resurrect a cache disabled by pressure. Keep 1 GiB in reserve.
+    if budget >= 12 << 30 && default != 0 {
+        return default + (free.saturating_sub(1 << 30) / 2).min(512 << 20);
+    }
     if budget == 0 || budget >= 10 << 30 {
         return default;
     }
@@ -38,6 +43,8 @@ mod tests {
             assert_eq!(idle_cache(0, bytes, bytes), 0);
         }
         assert_eq!(idle_cache(512 << 20, 6 << 30, 256 << 20), 64 << 20);
-        assert_eq!(idle_cache(512 << 20, 16 << 30, 4 << 30), 512 << 20);
+        assert_eq!(idle_cache(512 << 20, 16 << 30, 4 << 30), 1024 << 20);
+        assert_eq!(idle_cache(512 << 20, 16 << 30, 1536 << 20), 768 << 20);
+        assert_eq!(idle_cache(512 << 20, 16 << 30, 768 << 20), 512 << 20);
     }
 }

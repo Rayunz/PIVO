@@ -721,8 +721,8 @@ fn work(scheduler: &'static Scheduler, burst: bool) {
 
 impl Lanes {
     /// Burst workers only admit work when queued reads build up past the burst
-    /// threshold or a High/Realtime lane (`class >= 2`) is waiting while the
-    /// primary workers are occupied. Declining due to low load must not mark
+    /// threshold (including reads already occupying primaries), or an urgent
+    /// lane is waiting behind busy primaries. Declining due to low load must not mark
     /// staging as starved or count a refusal.
     fn start_for(&mut self, burst: bool, work: &Condvar) -> Option<Job> {
         if burst && !self.burst_needed() {
@@ -743,7 +743,7 @@ impl Lanes {
     fn burst_needed(&self) -> bool {
         let Some(threshold) = self.burst_threshold else { return false };
         let busy = self.busy_primaries >= self.primary_workers;
-        let mut waiting = 0;
+        let mut waiting = if busy { self.busy_primaries } else { 0 };
         self.lanes.values().any(|lane| {
             waiting += lane.reads.len();
             waiting >= threshold || (busy && lane.class >= 2 && !lane.reads.is_empty())
@@ -1922,6 +1922,24 @@ mod queue_tests {
             lanes.finish(&second, Ok(()));
             assert_eq!(lanes.busy_primaries, 0);
         });
+    }
+
+    #[test]
+    fn busy_primaries_do_not_serialize_the_tail_of_a_streaming_burst() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, 16));
+        for _ in 0..4 {
+            push_read(&mut lanes, 1, 1 << 20);
+        }
+        let a = lanes.start().unwrap();
+        let b = lanes.start().unwrap();
+        let helper = lanes.start_for(true, &Condvar::new()).unwrap();
+        assert!(!lanes.burst_needed());
+        lanes.finish(&helper, Ok(()));
+        lanes.finish(&a, Ok(()));
+        lanes.finish(&b, Ok(()));
+        let tail = lanes.start().unwrap();
+        lanes.finish(&tail, Ok(()));
     }
 
     #[test]

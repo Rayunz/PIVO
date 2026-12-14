@@ -215,6 +215,14 @@ fn look() -> (Option<Figures>, u64) {
 // storage and speculative preparation may respond to this watermark.
 static LOW_RESERVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// Leave room for new geometry and RT data during a streaming burst. Use
+// separate enter/exit margins to avoid changing detail every other frame.
+static DRIVE_ROOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn can_prefetch_detail() -> bool {
+    DRIVE_ROOM.load(Relaxed) && pressure_level() == 0 && texture_drop() == 0
+}
+
 pub(crate) fn low_reserve() -> bool {
     LOW_RESERVE.load(Relaxed)
 }
@@ -225,6 +233,8 @@ fn refresh_look(l: &mut Look) {
         return;
     }
     l.figures = fresh_figures();
+    let required = if DRIVE_ROOM.load(Relaxed) { 1024 } else { 1536 };
+    DRIVE_ROOM.store(l.figures.is_some_and(|f| f.target().saturating_sub(f.used) >= required << 20), Relaxed);
     static RESERVE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
     let reserve = RESERVE.get_or_init(|| std::env::var("LARP_RESIDENT_RESERVE").ok().map(|v| v == "1"));
     let margin = if low_reserve() { 1280 << 20 } else { 1024 << 20 };

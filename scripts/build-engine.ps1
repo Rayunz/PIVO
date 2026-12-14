@@ -7,7 +7,8 @@ try {
     $env:CARGO_PROFILE_RELEASE_DEBUG = '0'
     $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
-    $env:WHISKEY_BUILD_ID = 'pivo-0.1.2-win64'
+    $version = (Get-Content -Raw pivo/package.json | ConvertFrom-Json).version
+    $env:WHISKEY_BUILD_ID = "pivo-$version-win64"
     # Cargo runs build scripts in the crate folder. Relative names keep the
     # local checkout path out of Opus assertion messages in the release.
     $env:LARP_OPUS_SRC = '../../third-party/opus-1.5.2'

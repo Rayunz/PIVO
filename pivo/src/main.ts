@@ -83,6 +83,8 @@ import type {
   SprintMode,
   StoredLogLine,
   Tab,
+  UpdateInfo,
+  UpdateProgress,
   Values,
 } from './types'
 import { backendText } from './backend-text'
@@ -146,6 +148,10 @@ let stopping = false
 let runtimeBusy = false
 let runtimeLoading = false
 let runtimeProgress: RuntimeProgress | undefined
+let updateInfo: UpdateInfo | null = null
+let updateChecking = false
+let updateDismissed = false
+let updateProgress: UpdateProgress | undefined
 let updateInstalling = false
 let updateRevision = 0
 let packages: Package[] = []
@@ -854,6 +860,9 @@ function updateChrome(): void {
     } else if (starting) {
       statusDot.classList.add('live')
       statusText.textContent = t('Starting…')
+    } else if (updateInstalling) {
+      statusDot.classList.add('live')
+      statusText.textContent = t('Updating…')
     } else if (runtimeBusy) {
       statusDot.classList.add('live')
       statusText.textContent = t('Installing…')
@@ -895,6 +904,7 @@ function updateChrome(): void {
   updateHeroButtons()
   updateShaderDrawer()
   updateSyncPill()
+  drawUpdateUi()
 
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     const kind = btn.dataset.process as ProcessKind
@@ -2341,7 +2351,7 @@ function drawSettingsTabContent(): void {
             <span class="setting-label">${tx('PIVO version')}</span>
             <p class="setting-desc"><bdi dir="ltr">v${esc(boot.appVersion)}</bdi></p>
           </div>
-          <div class="setting-control-cell"><span class="pivo-author">PIVO · Rayun</span></div>
+          <div class="setting-control-cell"><button type="button" class="btn sm" data-action="check-update">${tx('Check for updates')}</button></div>
         </div>
         ${gameTabLaunchFields.map(renderFieldByKey).join('')}
       </div>
@@ -3867,6 +3877,16 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'stop-process':
       await stopProcess()
       break
+    case 'check-update':
+      await checkForUpdates(true)
+      break
+    case 'dismiss-update':
+      updateDismissed = true
+      drawUpdateUi()
+      break
+    case 'install-update':
+      await installUpdate()
+      break
     case 'rail-status':
       if (process?.active || process?.failed) selectTab('Console')
       else selectTab('Play')
@@ -3885,6 +3905,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await syncWindowMaxState()
       break
     case 'win-close':
+      if (updateInstalling) break
       await flushPendingWrites()
       await getCurrentWindow().close()
       break
@@ -4048,6 +4069,87 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       }
       break
     }
+  }
+}
+
+function drawUpdateUi(): void {
+  const rail = el<HTMLButtonElement>('rail-update-btn')
+  const banner = el('update-banner')
+  if (!rail || !banner) return
+  const close = document.querySelector<HTMLButtonElement>('[data-action="win-close"]')
+  if (close) close.disabled = updateInstalling
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-action="check-update"]')) {
+    button.disabled = updateInstalling || updateChecking
+  }
+  rail.classList.toggle('has-update', !!updateInfo)
+  const label = updateInstalling ? t('Updating…') : updateChecking ? t('Checking…')
+    : updateInfo ? t('Update v{0}', updateInfo.latestVersion) : t('Check updates')
+  rail.title = updateInfo ? t('PIVO v{0} is available', updateInfo.latestVersion) : t('Check for updates')
+  rail.innerHTML = `${updateInfo ? '<span class="dot live"></span>' : `<span class="rail-update-ver">v${esc(boot.appVersion)}</span>`}
+    <span class="rail-update-label">${esc(label)}</span>`
+
+  banner.hidden = !updateInfo || updateDismissed
+  if (!updateInfo || updateDismissed) return
+  if (updateInstalling) {
+    const p = updateProgress
+    const pct = p?.total ? Math.round(100 * p.bytes / p.total) : null
+    banner.innerHTML = `<div class="update-banner-copy">
+      <strong>${tx(p?.message ?? 'Preparing update…')}</strong>
+      ${p?.total ? `<small>${formatBytes(p.bytes)} / ${formatBytes(p.total)} · ${pct}%</small>` : ''}
+      </div><div class="update-banner-track${pct === null ? ' indeterminate' : ''}">
+      <div class="update-banner-fill" style="width:${pct ?? 35}%"></div></div>`
+    return
+  }
+  const busy = modsLocked() || !!setupBusy || updateChecking
+  const content = `<div class="update-banner-head">
+    <div class="update-banner-copy">
+      <strong>${tx('PIVO v{0} is available', updateInfo.latestVersion)}</strong>
+      <small>v${esc(boot.appVersion)} → v${esc(updateInfo.latestVersion)} · ${formatBytes(updateInfo.assetSize)} · GitHub</small>
+    </div>
+    <div class="update-banner-actions">
+      <button type="button" class="btn sm ghost" id="dismiss-update" data-action="dismiss-update">${tx('Later')}</button>
+      <button type="button" class="btn sm primary" id="install-update" data-action="install-update"${busy ? ' disabled' : ''}>${tx('Update & Restart')}</button>
+    </div></div>`
+  replaceContent(banner, content)
+}
+
+async function checkForUpdates(manual: boolean): Promise<void> {
+  if (updateChecking || updateInstalling) return
+  if (manual && updateInfo) {
+    updateDismissed = false
+    drawUpdateUi()
+    el('update-banner')?.scrollIntoView({ block: 'nearest' })
+    return
+  }
+  updateChecking = true
+  drawUpdateUi()
+  try {
+    updateInfo = await invoke<UpdateInfo | null>('check_update')
+    updateDismissed = false
+    if (manual && !updateInfo) setNotice(t('PIVO v{0} is up to date.', boot.appVersion))
+  } catch (error) {
+    if (manual) setNotice(error, true)
+  } finally {
+    updateChecking = false
+    drawUpdateUi()
+    if (manual) el(updateInfo ? 'update-banner' : 'notice')?.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+async function installUpdate(): Promise<void> {
+  if (!updateInfo || updateChecking || modsLocked() || setupBusy) return
+  setUpdateEditingLocked(true)
+  updateChrome()
+  try {
+    await flushPendingWrites()
+    await invoke('install_update', { version: updateInfo.latestVersion, larpExe: config.paths.larpExe })
+  } catch (error) {
+    setUpdateEditingLocked(false)
+    updateProgress = undefined
+    updateInfo = null
+    setNotice(error, true)
+    el('notice')?.scrollIntoView({ block: 'nearest' })
+    updateChrome()
   }
 }
 
@@ -4579,7 +4681,7 @@ function mountShell(): void {
             <button type="button" class="nav-item pivo-shortcut" id="palette-shortcut" data-action="open-palette" title="${tx('Palette Studio')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="palette-drawer">
               ${icons.palette}<span class="nav-label">${tx('Palette Studio')}</span>
             </button>
-            <div class="pivo-signature">PIVO <span>v${esc(boot?.appVersion ?? '0.1.1')}</span></div>
+            <button type="button" class="rail-update-btn" id="rail-update-btn" data-action="check-update">${tx('Check updates')}</button>
           </div>
         </aside>
 
@@ -4590,6 +4692,7 @@ function mountShell(): void {
                 <h1 class="page-title" id="topbar-title">${tx('Play')}</h1>
                 <p class="page-meta" id="topbar-meta"></p>
               </header>
+              <div class="update-banner" id="update-banner" role="status" hidden></div>
               <div class="notice" id="notice" role="status" hidden></div>
               <div id="pane" role="tabpanel"></div>
             </div>
@@ -4697,6 +4800,11 @@ async function main(): Promise<void> {
       updateConsoleFilterCounts()
       if (tab === 'Console') appendConsoleLines(stamped)
     }),
+    listen<UpdateProgress>('update-progress', ({ payload }) => {
+      if (!updateInstalling) return
+      updateProgress = payload
+      drawUpdateUi()
+    }),
     listen<RuntimeProgress>('runtime-progress', ({ payload }) => {
       runtimeProgress = payload
       updateTopbarLiveChip()
@@ -4707,6 +4815,7 @@ async function main(): Promise<void> {
   applyThemeToDocument(config.theme)
   wireEvents()
   renderPane()
+  void checkForUpdates(false)
   void syncWindowMaxState()
   void applyUiScale()
   window.addEventListener('resize', () => {

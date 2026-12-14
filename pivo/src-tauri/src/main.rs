@@ -10,6 +10,7 @@ mod process;
 mod runtimes;
 mod save_import;
 mod settings;
+mod updater;
 
 use std::{
     fs,
@@ -27,6 +28,7 @@ use tauri::{AppHandle, Manager, State, WindowEvent, async_runtime};
 struct Launcher {
     base: PathBuf,
     operations: Arc<Mutex<()>>,
+    updating: Arc<Mutex<()>>,
     settings_io: Arc<Mutex<()>>,
     runner: process::Runner,
 }
@@ -149,6 +151,31 @@ fn start_process(
 #[tauri::command]
 fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
     reply(state.runner.stop())
+}
+
+#[tauri::command]
+async fn check_update() -> Reply<Option<updater::Update>> {
+    async_runtime::spawn_blocking(|| reply(updater::check()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, state: State<'_, Launcher>, version: String, larp_exe: PathBuf) -> Reply<()> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        let _operation = state.operations.try_lock()
+            .map_err(|_| "Another installation or update is already in progress".to_owned())?;
+        if state.runner.busy() {
+            return Err("Stop PIVO before installing an update.".to_owned());
+        }
+        let _updating = state.updating.lock().unwrap();
+        reply(updater::install(&app, &version, &larp_exe))?;
+        app.exit(0);
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -421,6 +448,7 @@ fn main() {
             app.manage(Launcher {
                 base,
                 operations: Arc::default(),
+                updating: Arc::default(),
                 settings_io: Arc::default(),
                 runner: process::Runner::default(),
             });
@@ -433,11 +461,17 @@ fn main() {
                 show_window_error(error);
             }
             result?;
+            updater::cleanup();
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { .. } = event {
-                let _ = window.state::<Launcher>().runner.stop();
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<Launcher>();
+                if state.updating.try_lock().is_err() {
+                    api.prevent_close();
+                    return;
+                }
+                let _ = state.runner.stop();
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -452,6 +486,8 @@ fn main() {
             reset_bindings,
             start_process,
             stop_process,
+            check_update,
+            install_update,
             runtime_status,
             install_runtimes,
             import_runtime,

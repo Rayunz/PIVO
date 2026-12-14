@@ -28,11 +28,16 @@ try {
     }
     Copy-Item "$EngineTarget/x86_64-pc-windows-msvc/release/whiskey.exe" "$folder/pivo.exe"
     Copy-Item "$LauncherTarget/release/pivo-launcher.exe" "$folder/pivo-launcher.exe"
+    $version = (Get-Content -Raw pivo/package.json | ConvertFrom-Json).version
+    if ((Get-Content -Raw pivo/src-tauri/tauri.conf.json | ConvertFrom-Json).version -ne $version -or
+        !(Select-String -Quiet -Path pivo/src-tauri/Cargo.toml -SimpleMatch "version = `"$version`"")) {
+        throw 'Launcher versions do not match'
+    }
     foreach ($name in 'pivo.exe','pivo-launcher.exe') {
         $bytes = [IO.File]::ReadAllBytes("$folder/$name")
         $text = [Text.Encoding]::ASCII.GetString($bytes)
         if ($text.Contains($PWD.Path) -or $text.Contains($HOME)) { throw "Build path embedded in $name" }
-        if (!$text.Contains('BUILD-ID:pivo-0.1.2-win64;') -or $text.Contains('WHISKEY-CPU:x86-64-v3;') -and $name -eq 'pivo.exe') {
+        if (!$text.Contains("BUILD-ID:pivo-$version-win64;") -or $text.Contains('WHISKEY-CPU:x86-64-v3;') -and $name -eq 'pivo.exe') {
             throw "Expected public build of $name"
         }
     }

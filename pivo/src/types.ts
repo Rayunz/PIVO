@@ -107,23 +107,14 @@ export interface Bootstrap {
 }
 
 export interface UpdateInfo {
-  currentVersion: string
   latestVersion: string
-  updateAvailable: boolean
-  releaseName: string
-  releaseUrl: string
-  notes: string
-  assetUrl: string | null
-  assetSize: number | null
-  checksumsUrl: string | null
-  source?: string
+  assetSize: number
 }
 
 export interface UpdateProgress {
-  stage: string
   message: string
   bytes: number
-  total: number | null
+  total: number
 }
 
 export interface Hardware {

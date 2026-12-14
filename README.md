@@ -26,7 +26,11 @@
 
 ### Обновление
 
-Перед заменой версии закройте игру и лаунчер. Сохраните копии `data`, `bindings.ini` и `launcher-config.json`. В портативной установке данные находятся рядом с лаунчером. Сохранения, журналы, локальные настройки и кэш в архив не входят.
+С версии **0.1.3** лаунчер при запуске проверяет стабильные релизы [Rayunz/PIVO](https://github.com/Rayunz/PIVO/releases). Для ручной проверки нажмите **«Обновления»** внизу слева. Когда появится новая версия, закройте игру и нажмите **«Обновить и перезапустить»**. Кнопка **«Позже»** скроет предложение до следующего запуска или ручной проверки.
+
+Лаунчер скачает `PIVO-win64.zip`, проверит SHA-256 по данным GitHub, обновит файлы сборки и перезапустится. `pivo.exe` должен лежать рядом с `pivo-launcher.exe`. Обновление сохраняет настройки, привязки клавиш, сохранения, моды и кэш.
+
+**Переход с 0.1.2** выполняется вручную один раз. Закройте игру и лаунчер, сделайте копии `data`, `bindings.ini` и `launcher-config.json`. Распакуйте содержимое папки `PIVO` из нового архива в папку с прежним `pivo-launcher.exe` с заменой файлов.
 
 ## Build from source
 
@@ -46,9 +50,11 @@ powershell.exe -NoProfile -File scripts/package.ps1 -RuntimeDir C:\PIVO-runtimes
 
 The script writes `release/PIVO-win64.zip` and its SHA-256 checksum. Extract the ZIP outside the source tree before playing. The launcher and runtime keep game data outside source checkouts.
 
+For each stable update, bump the version in `pivo/package.json`, `pivo/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}` and rebuild both executables. Publish the ZIP and `.sha256` together as a GitHub release tagged `vX.Y.Z` and mark it as latest. The launcher uses the archive digest returned by the GitHub Releases API and verifies the build IDs of both executables against the tag.
+
 ## Авторы и лицензия
 
-Интерфейс PIVO адаптирован из VODKA 0.7.0. Ядро основано на Whiskey 0.1.1 (frizzynero и участники проекта), которая использует VODKA 0.7.0 на базе LARP.
+Интерфейс PIVO адаптирован из VODKA 0.7.0, механизм обновления основан на VODKA 0.7.1. Ядро основано на Whiskey 0.1.1 (frizzynero и участники проекта), которая использует VODKA 0.7.0 на базе LARP.
 
 В версии 0.1.2 использованы изменения [VODKA 0.7.1](https://github.com/skuza-oss/vodka/tree/0585b4086b34ce767e0e2e16274ddab240ceba9a) для DirectStorage, BCPack и кэша конвейеров, а также [SHADDER v10](https://github.com/shadder6/SHADDER/tree/e138276) для работы с видеопамятью и декодирования BC7 из LarpCeption. Дополнительные сведения об авторах сохранены в исходниках.
 

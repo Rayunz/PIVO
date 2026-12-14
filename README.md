@@ -1,0 +1,51 @@
+# PIVO от Rayun
+
+Лаунчер и среда запуска для Windows x64. Одна сборка для разных конфигураций ПК с настройками графики, управлением, статистикой кадров и подготовкой шейдеров.
+
+**[Скачать PIVO для Windows x64](https://github.com/Rayunz/PIVO/releases/latest/download/PIVO-win64.zip)** · [Все версии](https://github.com/Rayunz/PIVO/releases) · [Сообщить о проблеме](https://github.com/Rayunz/PIVO/issues)
+
+## Первый запуск
+
+1. Распакуйте весь архив `PIVO-win64.zip` в отдельную папку с правами на запись. Оставьте `pivo.exe`, `pivo-launcher.exe` и `shader-replace` рядом.
+2. Откройте `pivo-launcher.exe` и выберите папку со своим `game_scarlett_master.exe`. Игровые файлы в сборку не входят.
+3. Откройте «Настройка ПК», затем «Компоненты». Установите рекомендованные для вашей видеокарты библиотеки. Для загрузки дополнительных компонентов нужен интернет.
+4. Выберите разрешение и настройки графики. Нажмите «Подготовить шейдеры», дождитесь окончания и нажмите «Играть».
+
+Для окна лаунчера нужен Microsoft Edge WebView2. Для игры требуются совместимая видеокарта с DirectX 12, расширенными барьерами и аппаратной трассировкой лучей, а также актуальный драйвер. При первом запуске на NVIDIA возможен запрос Windows для настройки профиля драйвера.
+
+### Настройки и производительность
+
+- **F9** переключает статистику. Частота кадров игры и частота вывода с генерацией показаны отдельно. **F10** открывает игровое меню.
+- Лаунчер выбирает язык Windows при первом запуске. Язык и папки можно изменить в настройках.
+- Движок выбирает оптимизированные пути AVX2 и BMI2 по возможностям процессора. Быстрая распаковка BC7 включена по умолчанию. Параметры распаковки и очереди рендеринга доступны в разделе «Дополнительно».
+- Количество потоков загрузки зависит от доступной памяти и процессора. При сокращении запаса видеопамяти движок уменьшает объём предварительной загрузки и кэша неактивных текстур.
+- Кэш хранит индексы прогретых конвейеров для восьми конфигураций. Первый запуск после обновления может занять больше времени.
+- Лаунчер предлагает компоненты для DLSS, FSR и XeSS. Доступность функций зависит от видеокарты и драйвера. Пять потоков записи команд сохраняют возможность асинхронных вычислений.
+
+### Обновление
+
+Перед заменой версии закройте игру и лаунчер. Сохраните копии `data`, `bindings.ini` и `launcher-config.json`. В портативной установке данные находятся рядом с лаунчером. Сохранения, журналы, локальные настройки и кэш в архив не входят.
+
+## Build from source
+
+Use Windows x64 with Visual Studio C++ Build Tools, a Windows SDK with `dxc.exe`, Rust via rustup, Node.js 22.16+ and pnpm 10. The Rust toolchain is pinned in `rust-toolchain.toml`. Run the following from the repository root in PowerShell.
+
+```powershell
+pnpm --dir pivo install --frozen-lockfile
+powershell.exe -NoProfile -File scripts/build-engine.ps1
+powershell.exe -NoProfile -File scripts/build-launcher.ps1
+```
+
+For packaging, stage `SDL3.dll`, `sdl3-license.txt`, `D3D12/D3D12Core.dll` and `D3D12/LICENSE.txt` in a runtime directory. The [runtime manifest](pivo/src-tauri/src/runtimes.rs) lists the upstream archives, member names and SHA-256 hashes. The same four files are available in the Windows release. Pass the runtime directory to the packaging script.
+
+```powershell
+powershell.exe -NoProfile -File scripts/package.ps1 -RuntimeDir C:\PIVO-runtimes
+```
+
+The script writes `release/PIVO-win64.zip` and its SHA-256 checksum. Extract the ZIP outside the source tree before playing. The launcher and runtime keep game data outside source checkouts.
+
+## Авторы и лицензия
+
+PIVO от Rayun основан на Whiskey 0.1.1 (frizzynero и участники проекта) и [VODKA](https://github.com/skuza-oss/vodka) на базе LARP. В версии 0.1.2 использованы изменения [VODKA 0.7.1](https://github.com/skuza-oss/vodka/tree/0585b4086b34ce767e0e2e16274ddab240ceba9a) для DirectStorage, BCPack и кэша конвейеров, а также [SHADDER v10](https://github.com/shadder6/SHADDER/tree/e138276) для работы с видеопамятью и декодирования BC7 из LarpCeption. Дополнительные сведения об авторах сохранены в исходниках.
+
+Исходный код распространяется по [GPL-3.0](LICENSE). У сторонних библиотек и шрифтов свои лицензии. Тексты лицензий входят в архив.

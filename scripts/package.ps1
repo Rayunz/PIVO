@@ -31,6 +31,7 @@ try {
     foreach ($name in 'pivo.exe','pivo-launcher.exe') {
         $bytes = [IO.File]::ReadAllBytes("$folder/$name")
         $text = [Text.Encoding]::ASCII.GetString($bytes)
+        if ($text.Contains($PWD.Path) -or $text.Contains($HOME)) { throw "Build path embedded in $name" }
         if (!$text.Contains('BUILD-ID:pivo-0.1.2-win64;') -or $text.Contains('WHISKEY-CPU:x86-64-v3;') -and $name -eq 'pivo.exe') {
             throw "Expected public build of $name"
         }

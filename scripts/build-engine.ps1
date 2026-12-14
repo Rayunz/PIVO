@@ -8,6 +8,9 @@ try {
     $env:CARGO_PROFILE_RELEASE_LTO = 'fat'
     $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
     $env:WHISKEY_BUILD_ID = 'pivo-0.1.2-win64'
+    # Cargo runs build scripts in the crate folder. Relative names keep the
+    # local checkout path out of Opus assertion messages in the release.
+    $env:LARP_OPUS_SRC = '../../third-party/opus-1.5.2'
     cargo build --release --locked -p larp --target x86_64-pc-windows-msvc -j $Jobs
     if ($LASTEXITCODE) { throw 'Engine build failed' }
 } finally { Pop-Location }

@@ -90,10 +90,10 @@ pub struct LaunchOptions {
     pub dlss_int8: String,
     pub rt: String,
     pub mip_bias: Option<f32>,
-    pub anisotropy_16x: bool,
     pub subrender_workers: u8,
     pub fast_bc7: bool,
     pub largest_first: bool,
+    pub anisotropy_16x: bool,
     pub lazy_pipelines: bool,
     pub prepare_mode: String,
     pub perf_overlay: bool,
@@ -133,11 +133,10 @@ impl Default for LaunchOptions {
             dlss_int8: "off".into(),
             rt: "hardware".into(),
             mip_bias: None,
-            anisotropy_16x: false,
-            // Five preserves the async queue on all supported vendors.
             subrender_workers: 5,
             fast_bc7: true,
             largest_first: false,
+            anisotropy_16x: false,
             lazy_pipelines: false,
             prepare_mode: "full".into(),
             perf_overlay: false,
@@ -157,7 +156,7 @@ impl Default for LaunchOptions {
             ds_lightbar: "dynamic".into(),
             ds_haptics: true,
             dstorage_cache_gb: None,
-            use_mfg_unlocker: false,
+            use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
         }
     }
@@ -179,21 +178,7 @@ impl Default for Theme {
     }
 }
 
-/// Use the Windows display language, which may differ from the regional format.
-pub fn system_language() -> Option<String> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
-        let mut name = [0u16; 85];
-        // SAFETY: the default sort ID is zero. The binding supplies the buffer length.
-        let n = unsafe { LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), Some(&mut name), 0) };
-        if n > 1 {
-            return String::from_utf16(&name[..n as usize - 1]).ok();
-        }
-    }
-    None
-}
-
+pub(crate) use crate::platform::system_language;
 fn default_language() -> String {
     "auto".into()
 }
@@ -210,96 +195,62 @@ pub const SUPPORTED_GAME_LANGUAGES: &[&str] = &[
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Config {
+    #[cfg(target_os = "linux")]
+    pub(crate) linux: crate::platform::Options,
     pub paths: Paths,
     pub launch: LaunchOptions,
     pub theme: Theme,
     #[serde(default = "default_language")]
     pub language: String,
+    #[serde(rename = "rememberWindowState")]
+    pub remember_window_state: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
+            #[cfg(target_os = "linux")]
+            linux: Default::default(),
             paths: Paths::default(),
             launch: LaunchOptions::default(),
             theme: Theme::default(),
             language: default_language(),
+            remember_window_state: true,
         }
     }
 }
 
 impl Config {
     pub fn initial(base: &Path) -> Self {
-        let from_env = |key| {
-            env::var_os(key)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        };
-        let cwd = env::current_dir().ok();
-        let launcher = env::current_exe().ok();
-        let beside = launcher.as_deref().and_then(Path::parent);
-        let game_dir = from_env("LARP_GAME_DIR")
-            .or_else(|| {
-                [cwd.as_deref(), beside, beside.and_then(Path::parent)]
-                    .into_iter()
-                    .flatten()
-                    .find(|dir| dir.join(GAME_EXE).is_file())
-                    .map(Path::to_owned)
-            })
-            .unwrap_or_default();
-        let larp_exe = [beside, cwd.as_deref(), Some(game_dir.as_path())]
-            .into_iter()
-            .flatten()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .flat_map(|dir| {
-                [
-                    dir.join("pivo.exe"),
-                    dir.join("bin").join("pivo.exe"),
-                ]
-            })
-            .find(|file| file.is_file())
-            .unwrap_or_default();
-        let bindings = from_env("LARP_MNK_BINDINGS").unwrap_or_else(|| {
-            let file = game_dir.join("bindings.ini");
-            if file.is_absolute() && file.is_file() {
-                file
-            } else {
-                PathBuf::new()
-            }
-        });
-        let data_dir = from_env("LARP_DATA_DIR")
-            .or_else(|| beside.and_then(|dir| existing_subdir(dir, "data")))
-            .unwrap_or_else(|| base.join("data"));
-        // A portable install keeps its cache beside the launcher (#709).
-        let cache_dir = from_env("LARP_CACHE_DIR")
-            .or_else(|| beside.and_then(|dir| existing_subdir(dir, "cache")))
-            .unwrap_or_else(|| base.join("cache"));
-        Self {
-            paths: Paths {
-                game_dir,
-                larp_exe,
-                data_dir,
-                bindings,
-                cache_dir,
-                shader_replace: from_env("LARP_SHADER_REPLACE").unwrap_or_default(),
-                mods_dir: PathBuf::new(),
-            },
-            ..Self::default()
-        }
+        crate::platform::initial(base)
     }
 
-    pub fn load(base: &Path) -> Result<Self> {
+    /// Read saved settings without migrating anything. Updates use this while they
+    /// own settings, and window restoration uses it before bootstrap takes the lock.
+    pub fn read_saved(base: &Path) -> Result<Option<Self>> {
         let path = base.join("launcher-config.json");
         match fs::read(&path) {
             Ok(bytes) => {
                 // serde_json rejects a UTF-8 byte order mark, which Windows editors add.
                 let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-                let mut config: Self = serde_json::from_slice(json)
-                    .with_context(|| format!("Reading {}", path.display()))?;
+                serde_json::from_slice(json)
+                    .map(Some)
+                    .with_context(|| format!("Reading {}", path.display()))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error).with_context(|| format!("Opening {}", path.display())),
+        }
+    }
+
+    pub fn load(base: &Path) -> Result<Self> {
+        match Self::read_saved(base)? {
+            Some(mut config) => {
+                #[cfg(target_os = "linux")]
+                crate::platform::Environment::capture().populate(&mut config)?;
                 let beside = env::current_exe()
                     .ok()
                     .and_then(|exe| exe.parent().map(Path::to_owned));
-                let mut dirty = migrate_core_exe(&mut config.paths, beside.as_deref());
+                let mut dirty = crate::platform::migrate_core(&mut config.paths, beside.as_deref());
                 let clamped = config.launch.subrender_workers.clamp(5, 8);
                 if clamped != config.launch.subrender_workers {
                     config.launch.subrender_workers = clamped;
@@ -322,19 +273,27 @@ impl Config {
                 }
                 Ok(config)
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::initial(base)),
-            Err(error) => Err(error).with_context(|| format!("Opening {}", path.display())),
+            None => {
+                crate::platform::ready(base)?;
+                Ok(Self::initial(base))
+            },
         }
     }
 
     pub fn save(&self, base: &Path) -> Result<()> {
         self.validate()?;
-        let mut bytes = serde_json::to_vec_pretty(self)?;
+        #[cfg(target_os = "linux")]
+        let saved = &crate::platform::for_storage(self);
+        #[cfg(windows)]
+        let saved = self;
+        let mut bytes = serde_json::to_vec_pretty(saved)?;
         bytes.push(b'\n');
         settings::atomic_write(&base.join("launcher-config.json"), &bytes)
     }
 
     pub fn validate(&self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        self.linux.overrides()?;
         let options = &self.launch;
         ensure!(
             matches!(options.console.as_str(), "series-x" | "series-s"),
@@ -455,36 +414,45 @@ pub fn writable_dir(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// `<dir>/<name>` when `dir` is absolute and already holds that folder:
-/// the `data` and `cache` folders of a packaged or portable install.
-fn existing_subdir(dir: &Path, name: &str) -> Option<PathBuf> {
-    let sub = dir.join(name);
-    (sub.is_absolute() && sub.is_dir()).then_some(sub)
-}
-
 pub fn data_dir(path: &Path) -> Result<PathBuf> {
+    ensure!(
+        !path.as_os_str().is_empty(),
+        "Choose the data directory in Settings → Folders first."
+    );
     let dir = writable_dir(path)?;
     writable_dir(&dir.join("7952987A"))?;
     Ok(dir)
 }
 
-pub fn is_launcher_exe(path: &Path) -> bool {
-    let by_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| {
-            n.eq_ignore_ascii_case("vodka-launcher.exe")
-                || n.eq_ignore_ascii_case("whiskey-launcher.exe")
-                || n.eq_ignore_ascii_case("pivo-launcher.exe")
-                || n.eq_ignore_ascii_case("larp-launcher.exe")
-        });
-    if by_name {
-        return true;
+/// A custom runner may have any name, including in the title directory.
+/// Check both the saved name and the file it points at before launching (#1456).
+pub fn validate_runner_target(path: &Path) -> Result<()> {
+    let resolved = path.canonicalize().ok();
+    check_runner_names(path, resolved.as_deref())
+}
+
+fn check_runner_names(path: &Path, resolved: Option<&Path>) -> Result<()> {
+    const LAUNCHER: &str =
+        "That is the launcher itself. Check the PIVO core in Settings → Folders.";
+    for candidate in std::iter::once(path).chain(resolved) {
+        if let Some(name) = candidate.file_name() {
+            ensure!(
+                !name.eq_ignore_ascii_case(GAME_EXE),
+                "Check the PIVO core in Settings → Folders."
+            );
+            ensure!(
+                !name.eq_ignore_ascii_case("pivo-launcher.exe")
+                    && !name.eq_ignore_ascii_case("larp-launcher.exe"),
+                LAUNCHER
+            );
+        }
     }
-    if let (Ok(given), Ok(current)) = (path.canonicalize(), std::env::current_exe().and_then(|p| p.canonicalize())) {
-        return given == current;
+    if let Some(given) = resolved
+        && let Ok(current) = env::current_exe().and_then(|p| p.canonicalize())
+    {
+        ensure!(given != current, LAUNCHER);
     }
-    false
+    Ok(())
 }
 
 pub fn validate_path(key: &str, path: &Path) -> Result<()> {
@@ -501,12 +469,9 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
                     && path
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
-                "Select the PIVO executable (pivo.exe)"
+                "Check the PIVO core in Settings → Folders."
             );
-            ensure!(
-                !is_launcher_exe(path),
-                "That is the launcher itself (pivo-launcher.exe). Select pivo.exe instead."
-            );
+            validate_runner_target(path)?;
         }
         "dataDir" => {
             data_dir(path)?;
@@ -542,6 +507,7 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows,test))]
 pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
     let is_legacy_name = paths
         .larp_exe
@@ -560,9 +526,9 @@ pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
     if (paths.larp_exe.as_os_str().is_empty() || !paths.larp_exe.is_file())
         && let Some(dir) = beside
     {
-        let beside_core = dir.join("pivo.exe");
-        if beside_core.is_file() {
-            paths.larp_exe = beside_core;
+        let beside_pivo = dir.join("pivo.exe");
+        if beside_pivo.is_file() {
+            paths.larp_exe = beside_pivo;
             return true;
         }
     }
@@ -574,18 +540,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pivo_portable_first_run_and_saved_override() {
-        let dir = tempfile::tempdir().unwrap();
-        let base = dir.path();
-        fs::write(base.join("pivo-portable.txt"), "portable").unwrap();
-        let mut config = Config::load(base).unwrap();
-        assert_eq!(config.launch.resolution, DEFAULT);
-        assert!(!config.launch.use_mfg_unlocker);
-        assert!(config.launch.fast_bc7);
-        config.launch.fast_bc7 = false;
-        config.launch.resolution = "1920x1080".into();
-        config.save(base).unwrap();
-        assert_eq!(Config::load(base).unwrap().launch, config.launch);
+    fn runner_check_uses_both_selected_and_resolved_names() {
+        let alias = Path::new("custom-runner.exe");
+        let game = Path::new(GAME_EXE);
+        let launcher = Path::new("PIVO-Launcher.exe");
+        assert!(check_runner_names(alias, Some(game)).is_err());
+        assert!(check_runner_names(game, Some(alias)).is_err());
+        assert!(check_runner_names(alias, Some(launcher)).is_err());
+        assert!(check_runner_names(launcher, None).is_err());
+        assert!(check_runner_names(alias, Some(Path::new("pivo.exe"))).is_ok());
     }
 
     #[test]
@@ -703,18 +666,18 @@ mod tests {
     }
 
     #[test]
-    fn migrates_legacy_larp_exe_to_vodka_exe() {
+    fn migrates_legacy_larp_exe_to_pivo_exe() {
         let dir = tempfile::tempdir().unwrap();
         let legacy = dir.path().join("larp.exe");
-        let vodka = dir.path().join("pivo.exe");
+        let pivo = dir.path().join("pivo.exe");
         fs::write(&legacy, b"old").unwrap();
-        fs::write(&vodka, b"new").unwrap();
+        fs::write(&pivo, b"new").unwrap();
         let mut paths = Paths {
             larp_exe: legacy,
             ..Paths::default()
         };
         assert!(migrate_core_exe(&mut paths, None));
-        assert_eq!(paths.larp_exe, vodka);
+        assert_eq!(paths.larp_exe, pivo);
     }
 
     #[test]
@@ -741,6 +704,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn existing_subdir_finds_portable_folders_only_when_present() {
         let install = tempfile::tempdir().unwrap();
@@ -748,17 +712,17 @@ mod tests {
         fs::write(install.path().join("data"), b"").unwrap();
 
         assert_eq!(
-            existing_subdir(install.path(), "cache"),
+            crate::platform::existing_subdir(install.path(), "cache"),
             Some(install.path().join("cache"))
         );
         assert_eq!(
-            existing_subdir(install.path(), "data"),
+            crate::platform::existing_subdir(install.path(), "data"),
             None,
             "a file is not a folder"
         );
-        assert_eq!(existing_subdir(install.path(), "missing"), None);
+        assert_eq!(crate::platform::existing_subdir(install.path(), "missing"), None);
         assert_eq!(
-            existing_subdir(Path::new(""), "src"),
+            crate::platform::existing_subdir(Path::new(""), "src"),
             None,
             "an unset directory never resolves against the working directory"
         );

@@ -1,8 +1,9 @@
-//! Check the runtime's CPU baseline before executing it, including PC Setup's
+//! Check the runtime's CPU baseline before executing it, including System's
 //! automatic profile query. Custom builds may target a different baseline.
 use std::io::{self, Read};
 use std::path::Path;
 
+// The engine still uses its Whiskey build stamp, including private Zen builds.
 const V3_MARKER: &[u8] = b"WHISKEY-CPU:x86-64-v3;";
 
 #[cfg(target_arch = "x86_64")]
@@ -86,7 +87,7 @@ mod tests {
     #[test]
     fn unsupported_cpu_only_blocks_identified_v3_runners() {
         assert_eq!(
-            check(&["avx2", "bmi1"], || marked_v3(V3_MARKER)).as_deref(),
+            check(&["avx2", "bmi1"], || marked_v3(&b"MZ...WHISKEY-CPU:x86-64-v3;"[..])).as_deref(),
             Some("This build needs an x86-64-v3 CPU. Unavailable features: AVX2, BMI1.")
         );
         assert!(check(&["bmi2"], || marked_v3(&b"WHISKEY-CPU:x86-64-v2;"[..])).is_none());

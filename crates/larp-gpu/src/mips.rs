@@ -2257,7 +2257,7 @@ fn check_compaction() {
         std::env::var("LARP_COMPACT_TEXTURES")
             .is_ok_and(|v| v.trim().eq_ignore_ascii_case("always"))
     });
-    let figures = crate::cardmem::figures().map(|f| (f.used, f.target()));
+    let figures = crate::cardmem::figures().map(|f| (f.used, f.target(), crate::cardmem::compaction_threshold(f)));
     let Some(card_over) = compaction_pressure(figures, always) else { return };
     let Some([_, pooled, all, taken_all]) = crate::texheap::block_usage() else { return };
     let taken = taken_all.saturating_sub(all.saturating_sub(pooled));
@@ -2277,9 +2277,9 @@ fn check_compaction() {
     }
 }
 
-fn compaction_pressure(figures: Option<(u64, u64)>, always: bool) -> Option<bool> {
+fn compaction_pressure(figures: Option<(u64, u64, u64)>, always: bool) -> Option<bool> {
     match figures {
-        Some((used, target)) if always || used > target.saturating_sub(256 << 20) => Some(used > target),
+        Some((used, target, threshold)) if always || used > threshold => Some(used > target),
         _ if always => Some(false),
         _ => None,
     }
@@ -3658,10 +3658,11 @@ mod kept_limit_tests {
         let target = 7000 << 20;
         assert_eq!(compaction_pressure(None, false), None);
         assert_eq!(compaction_pressure(None, true), Some(false));
-        assert_eq!(compaction_pressure(Some((target - (256 << 20), target)), false), None);
-        assert_eq!(compaction_pressure(Some((target - 1, target)), false), Some(false));
-        assert_eq!(compaction_pressure(Some((target + 1, target)), false), Some(true));
-        assert_eq!(compaction_pressure(Some((0, target)), true), Some(false));
+        let threshold = target - (512 << 20);
+        assert_eq!(compaction_pressure(Some((threshold, target, threshold)), false), None);
+        assert_eq!(compaction_pressure(Some((threshold + 1, target, threshold)), false), Some(false));
+        assert_eq!(compaction_pressure(Some((target + 1, target, threshold)), false), Some(true));
+        assert_eq!(compaction_pressure(Some((0, target, threshold)), true), Some(false));
     }
 
     #[test]

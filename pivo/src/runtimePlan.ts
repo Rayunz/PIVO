@@ -18,11 +18,13 @@ interface Selection {
   generator: string
   generation: string
   rr: string
+  nr: string
   int8: boolean
   unlocker: boolean
 }
 
-export function runtimePlan(packages: Package[], gpu: Hardware | undefined, selected: Selection) {
+export function runtimePlan(packages: Package[], gpu: Hardware | undefined, selected: Selection, agility = true) {
+  if (!agility) packages = packages.filter(pkg => pkg.id !== 'agility')
   const target = vendor(gpu)
   const rtx = target === 'nvidia'
   const automatic = rtx ? 'dlss' : 'fsr'
@@ -30,8 +32,11 @@ export function runtimePlan(packages: Package[], gpu: Hardware | undefined, sele
     value === 'default' || (!rtx && value === 'dlss') ? automatic : value
   const up = provider(selected.upscaler)
   const fg = provider(selected.generator)
-  const wanted = new Set(['agility', 'sdl'])
+  const wanted = new Set(agility ? ['agility', 'sdl'] : ['sdl'])
   if (up !== 'off') wanted.add(up)
+  if (up !== 'off' && selected.nr === 'on' && rtx && /\bGeForce\s+RTX\s+50[1-9]\d(?:Ti|D)?\b/i.test(gpu?.gpu ?? '')) {
+    wanted.add('dlss-nr')
+  }
   if (up === 'dlss') {
     if (selected.rr === 'on') wanted.add('dlss-rr')
     if (selected.int8) wanted.add('dlss-int8')

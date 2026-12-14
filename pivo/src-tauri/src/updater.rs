@@ -14,6 +14,42 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
+// Claim either shutdown or the file transaction under one lock. A separate
+// "busy" flag checked only by CloseRequested would race a finishing download.
+// The UI thread never waits while the installer is modifying/restoring files.
+#[derive(Default)]
+struct CloseGate(std::sync::Mutex<bool>);
+
+impl CloseGate {
+    fn begin_close(&self) -> bool {
+        match self.0.try_lock() {
+            Ok(mut closing) => {
+                *closing = true;
+                true
+            }
+            Err(std::sync::TryLockError::WouldBlock) => false,
+            Err(std::sync::TryLockError::Poisoned(_)) => true,
+        }
+    }
+
+    fn begin_install(&self) -> Result<std::sync::MutexGuard<'_, bool>> {
+        let closing = self.0.try_lock().map_err(|_| anyhow::anyhow!("Another update is in progress"))?;
+        ensure!(!*closing, "PIVO is closing");
+        Ok(closing)
+    }
+}
+
+static CLOSE_GATE: CloseGate = CloseGate(std::sync::Mutex::new(false));
+
+pub(crate) fn begin_file_transaction() -> Result<std::sync::MutexGuard<'static, bool>> {
+    CLOSE_GATE.begin_install()
+}
+
+pub fn begin_close() -> bool {
+    CLOSE_GATE.begin_close()
+}
+
+pub const CURRENT_VERSION: &str = CURRENT;
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const LATEST: &str = "https://api.github.com/repos/Rayunz/PIVO/releases/latest";
 const ARCHIVE: &str = "PIVO-win64.zip";
@@ -22,6 +58,8 @@ const MAX_SIZE: u64 = 256 * 1024 * 1024;
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    name: Option<String>,
+    body: Option<String>,
     draft: bool,
     prerelease: bool,
     assets: Vec<Asset>,
@@ -36,21 +74,49 @@ struct Asset {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Update {
+pub struct UpdateInfo {
+    current_version: &'static str,
     latest_version: String,
+    update_available: bool,
+    release_name: String,
+    release_url: String,
+    notes: String,
+    source: &'static str,
+    asset_url: String,
+    checksums_url: String,
     asset_size: u64,
     #[serde(skip)]
     digest: String,
 }
 
 #[derive(Clone, Serialize)]
-struct Progress {
-    message: &'static str,
-    bytes: u64,
-    total: u64,
+pub struct UpdateProgress {
+    pub stage: String,
+    pub message: String,
+    pub bytes: u64,
+    pub total: Option<u64>,
 }
 
-fn select(release: Release, current: &str) -> Result<Option<Update>> {
+fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, bytes: u64, total: Option<u64>) {
+    let _ = app.emit("update-progress", UpdateProgress {
+        stage: stage.into(), message: message.into(), bytes, total,
+    });
+}
+
+pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(128 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+    if !bytes.starts_with(b"MZ") { return None; }
+    let re = regex::bytes::Regex::new(r"WHISKEY-BUILD-ID:(pivo-([0-9]+\.[0-9]+\.[0-9]+)-win64);").ok()?;
+    let mut matches = re.captures_iter(&bytes);
+    let stamp = matches.next()?;
+    if matches.next().is_some() { return None; }
+    Version::parse(std::str::from_utf8(&stamp[2]).ok()?).ok()?;
+    Some(std::str::from_utf8(&stamp[1]).ok()?.to_owned())
+}
+
+fn select(release: Release, current: &str) -> Result<Option<UpdateInfo>> {
     let tag = release
         .tag_name
         .strip_prefix('v')
@@ -60,7 +126,7 @@ fn select(release: Release, current: &str) -> Result<Option<Update>> {
         || release.prerelease
         || !version.pre.is_empty()
         || !version.build.is_empty()
-        || version <= Version::parse(current)?
+        || version < Version::new(0, 1, 3)
     {
         return Ok(None);
     }
@@ -79,7 +145,16 @@ fn select(release: Release, current: &str) -> Result<Option<Update>> {
         .and_then(|d| d.strip_prefix("sha256:"))
         .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
         .context("GitHub did not provide the SHA-256 of PIVO-win64.zip")?;
-    Ok(Some(Update {
+    let asset_url = format!("https://github.com/Rayunz/PIVO/releases/download/v{version}/{ARCHIVE}");
+    Ok(Some(UpdateInfo {
+        current_version: CURRENT,
+        update_available: version > Version::parse(current)?,
+        release_name: release.name.unwrap_or_else(|| format!("PIVO v{tag}")),
+        release_url: format!("https://github.com/Rayunz/PIVO/releases/tag/v{tag}"),
+        notes: release.body.unwrap_or_default(),
+        source: "GitHub",
+        checksums_url: format!("{asset_url}.sha256"),
+        asset_url,
         latest_version: tag.to_owned(),
         asset_size: asset.size,
         digest: digest.to_ascii_lowercase(),
@@ -95,7 +170,7 @@ fn client() -> Result<Client> {
         .build()?)
 }
 
-pub fn check() -> Result<Option<Update>> {
+pub fn check() -> Result<UpdateInfo> {
     let response = client()?
         .get(LATEST)
         .timeout(Duration::from_secs(15))
@@ -104,12 +179,20 @@ pub fn check() -> Result<Option<Update>> {
     select(
         serde_json::from_reader(response.take(1024 * 1024))?,
         CURRENT,
-    )
+    )?.context("Invalid stable PIVO release")
+}
+
+pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
+    let response = client()?.get("https://api.github.com/repos/Rayunz/PIVO/releases?per_page=30")
+        .timeout(Duration::from_secs(15)).send()?.error_for_status()?;
+    let releases: Vec<Release> = serde_json::from_reader(response.take(4 * 1024 * 1024))?;
+    Ok(releases.into_iter().filter_map(|r| select(r, CURRENT).ok().flatten())
+        .filter(|u| !u.update_available && u.latest_version != CURRENT).collect())
 }
 
 fn download(
     mut input: impl Read,
-    update: &Update,
+    update: &UpdateInfo,
     progress: impl Fn(u64),
 ) -> Result<std::fs::File> {
     let mut file = tempfile::tempfile()?;
@@ -142,7 +225,7 @@ fn download(
     Ok(file)
 }
 
-pub fn install(app: &AppHandle, version: &str, selected: &Path) -> Result<()> {
+pub fn install_and_restart(app: &AppHandle, base: &Path, selected: &Path, request: Option<&str>) -> Result<UpdateInfo> {
     let exe = std::env::current_exe()?;
     let root = exe.parent().context("Missing launcher folder")?;
     let core = root.join("pivo.exe");
@@ -162,39 +245,39 @@ pub fn install(app: &AppHandle, version: &str, selected: &Path) -> Result<()> {
         .open(root.join(".pivo-update.lock"))?;
     lock.try_lock()
         .context("Another installation or update is already in progress")?;
-    let update = check()?
-        .filter(|u| u.latest_version == version)
-        .context("The release changed. Check for updates again.")?;
-    let url = format!("https://github.com/Rayunz/PIVO/releases/download/v{version}/{ARCHIVE}");
-    let emit = |message, bytes, total| {
-        let _ = app.emit(
-            "update-progress",
-            Progress {
-                message,
-                bytes,
-                total,
-            },
-        );
+    let update = if let Some(tag) = request.and_then(|r| r.strip_prefix('v')) {
+        previous_releases()?.into_iter().find(|u| u.latest_version == tag)
+            .context("This version is no longer available")?
+    } else {
+        let latest = check()?;
+        ensure!(latest.update_available && request == Some(latest.latest_version.as_str()),
+            "The release changed. Check for updates again.");
+        latest
     };
-    emit("Downloading…", 0, update.asset_size);
-    let response = client()?.get(url).send()?.error_for_status()?;
+    let version = &update.latest_version;
+    emit_progress(app, "checking", format!("Fetching checksums for v{}…", version), 0, None);
+    let response = client()?.get(&update.asset_url).send().and_then(|r| r.error_for_status()).context("Downloading PIVO-win64.zip")?;
     let zip = download(response, &update, |bytes| {
-        emit("Downloading…", bytes, update.asset_size)
+        emit_progress(app, "downloading", format!("Downloading PIVO v{}…", version), bytes, Some(update.asset_size))
     })?;
-    emit("Installing verified files", 0, 0);
+    emit_progress(app, "verifying", "Verifying SHA-256 checksum…", update.asset_size, None);
     let package = install::unpack(zip, version)?;
+    let _transaction = begin_file_transaction()?;
+    let _installation = crate::instance::lock_install_pair(root, &exe)?;
+    ensure!(selected.as_os_str().is_empty() || selected.canonicalize()? == core.canonicalize()?, "PIVO folder changed");
+    emit_progress(app, "installing", format!("Installing PIVO v{}…", version), 0, None);
+    crate::save_import::before_update(base, version)?;
     install::apply(root, package, || {
-        std::process::Command::new(&exe)
-            .arg("--pivo-updated")
-            .current_dir(root)
-            .spawn()
-            .context("Restarting PIVO")?;
-        Ok(())
-    })
+        emit_progress(app, "restarting", format!("Installed v{} - restarting PIVO...", version), 0, None);
+        crate::instance::restart(app, &exe)
+    })?;
+    drop(_transaction);
+    app.exit(0);
+    Ok(update)
 }
 
-pub fn cleanup() {
-    if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--pivo-updated")) {
+pub fn cleanup_old_launcher() {
+    if !std::env::args_os().nth(1).is_some_and(|a| a == "--pivo-updated" || a.to_string_lossy().starts_with("--after-update=")) {
         return;
     }
     if let Ok(exe) = std::env::current_exe() {
@@ -217,6 +300,8 @@ mod tests {
     fn release() -> Release {
         Release {
             tag_name: "v0.1.10".into(),
+            name: None,
+            body: None,
             draft: false,
             prerelease: false,
             assets: vec![Asset {
@@ -229,9 +314,9 @@ mod tests {
 
     #[test]
     fn offers_only_newer_stable_releases_with_a_digest() {
-        assert!(select(release(), "0.1.9").unwrap().is_some());
-        assert!(select(release(), "0.1.10").unwrap().is_none());
-        assert!(select(release(), "0.2.0").unwrap().is_none());
+        assert!(select(release(), "0.1.9").unwrap().unwrap().update_available);
+        assert!(!select(release(), "0.1.10").unwrap().unwrap().update_available);
+        assert!(!select(release(), "0.2.0").unwrap().unwrap().update_available);
         let mut beta = release();
         beta.tag_name.push_str("-rc.1");
         assert!(select(beta, "0.1.9").unwrap().is_none());

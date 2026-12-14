@@ -185,20 +185,55 @@ struct File {
     interface: Option<Interface>,
 }
 
+impl File {
+    /// Older updaters copied the DXIL but skipped promotion declarations. Check
+    /// each register before selecting a replacement or hashing it into the manifest.
+    fn missing_promotion(&self) -> Option<&Binding> {
+        use larp_shader::emit::{PROMOTED_CBV_BASE, PROMOTED_SRV_BASE, PROMOTED_TABLE_SRV_SPACE};
+
+        fn covered(first: u32, last: u32, has: impl Fn(u8) -> bool) -> bool {
+            (first..=last).all(|r| u8::try_from(r).is_ok_and(&has))
+        }
+
+        self.bindings.iter().find(|b| {
+            match (b.space, b.kind) {
+                (ROOT_CBV_SPACE, 2) => {
+                    !covered(b.lower.max(PROMOTED_CBV_BASE.into()), b.upper, |r| self.cbvs.iter().any(|v| v.0 == r))
+                }
+                // Higher slots are reserved for structures and the host's own tables.
+                (ROOT_CBV_SPACE, 4) if !b.structure => {
+                    let first = b.lower.max(PROMOTED_SRV_BASE.into());
+                    let last = b.upper.min(u32::from(SLOT_RTAS) - 1);
+                    !covered(first, last, |r| self.srvs.iter().any(|v| v.0 == r))
+                }
+                (PROMOTED_TABLE_SRV_SPACE, 3 | 4) => {
+                    b.structure || !covered(b.lower, b.upper, |r| {
+                        self.tsrvs.iter().any(|&(t, _, _, shape)| t == r && (shape & 0x7f == 11) == (b.kind == 4))
+                    })
+                }
+                (PROMOTED_TABLE_SRV_SPACE, 6) => !covered(b.lower, b.upper, |r| self.tuavs.iter().any(|v| v.0 == r)),
+                (PROMOTED_TABLE_SRV_SPACE, 5 | 7..=9) => true,
+                _ => false,
+            }
+        })
+    }
+}
+
 // #585 (KleynArt): compiling the old flat tiled-shadow shader can exhaust
 // system memory on Blackwell with the 616-620 Windows drivers (#552, #576).
 const SHADOW: ReplacementKey = (ReplacementHash(0x191e_caed_66ee_a3b1), "compute");
 
 // #939 (ly05010419, LarpCity #5603): only bypass the Blackwell workaround
-// for the known structured -O3 build (DXC 1.8.2502.11, cs_6_6, -Qstrip_reflect).
+// for known structured -O3 builds (cs_6_6, -HV 2021, -Qstrip_reflect).
 // load() validates the container and recalculates this digest. Older packs,
 // custom replacements and other compiler outputs keep the guarded path.
-const STRUCTURED_SHADOW: [u8; 16] = [
-    0x81, 0xe6, 0xd9, 0xbc, 0xb4, 0xe0, 0x88, 0x58, 0x03, 0xea, 0x12, 0x92, 0xe8, 0x74, 0x84, 0xa3,
+const STRUCTURED_SHADOW: [[u8; 16]; 2] = [
+    0x81e6d9bcb4e0885803ea1292e87484a3u128.to_be_bytes(), // DXC 1.8.2502.11
+    0x6fb8d10f4be5b73eb4ad39f9534c2d9au128.to_be_bytes(), // DXC 1.9.2602.17
 ];
 
 fn structured_shadow(bytes: &[u8]) -> bool {
-    bytes.len() == 40_636 && bytes[4..20] == STRUCTURED_SHADOW
+    bytes.len() == 40_636 && STRUCTURED_SHADOW.iter().any(|hash| bytes[4..20] == *hash)
 }
 
 /// Called with the selected DXGI adapter, before preparation or gameplay workers start.
@@ -595,6 +630,16 @@ fn read(dir: &Path) -> Result<Replacements, String> {
             tracing::warn!(file = %path.display(), "shader replacement interface refused: {why}");
         }
     }
+    files.retain(|_, file| {
+        let Some(binding) = file.missing_promotion() else { return true };
+        refused += 1;
+        tracing::warn!(
+            file = %file.path.display(),
+            "shader replacement refused: missing or incompatible binding sidecar for {binding}. \
+             Using the translation. Extract the full PIVO-win64.zip."
+        );
+        false
+    });
     REFUSED.fetch_add(refused, Relaxed);
     tracing::info!(
         folder = %dir.display(),
@@ -1523,10 +1568,10 @@ mod tests {
     // Packaging checks file names and digests. Also run both actual files
     // through the runtime parser and selector for the system in #894.
     #[test]
-    #[ignore = "requires the unpacked Windows release from scripts/build-release.ps1"]
+    #[ignore = "requires the unpacked Windows release from scripts/package.ps1"]
     fn packaged_shadow_variant_for_blackwell_616_92() {
         let dir = std::env::var_os("LARP_SHADER_REPLACE").map(std::path::PathBuf::from).unwrap_or_else(|| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist/vodka-win64/shader-replace")
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shader-replace")
         });
         let replacements = super::read(&dir).expect("read packaged shader replacements");
         let selected = |revision| {
@@ -1537,11 +1582,13 @@ mod tests {
         let guarded = replacements.active(SHADOW, selected(1692));
         let normal = replacements.active(SHADOW, selected(2147)).expect("load standard shader");
         assert_eq!(normal.path, dir.join(name));
-        // Pin both DXC 1.8.2502.11 release fixtures independently of the
+        // Pin release fixtures independently of the
         // selection logic. A stale allowlist must fail the structured case.
         match normal.bytes.len() {
             40_636 => {
-                assert_eq!(normal.bytes[4..20], 0x81e6d9bcb4e0885803ea1292e87484a3u128.to_be_bytes());
+                assert!(matches!(u128::from_be_bytes(normal.bytes[4..20].try_into().unwrap()),
+                    0x81e6d9bcb4e0885803ea1292e87484a3 | 0x6fb8d10f4be5b73eb4ad39f9534c2d9a));
+                assert_eq!(replacements.active(SHADOW, selected(1742)).unwrap().path, normal.path);
                 assert_eq!(guarded.expect("structured shader").path, normal.path);
                 assert_eq!(replacements.identity(selected(1692)), replacements.identity(selected(2147)));
                 assert!(replacements.shadow_od.get().is_none());
@@ -1606,6 +1653,12 @@ mod tests {
             tuavs: Vec::new(),
             interface: None,
         };
+        let mut promoted = file(1);
+        promoted.bindings.push(super::Binding { kind: 2, space: 1, lower: 128, upper: 129, structure: false });
+        promoted.cbvs.push((128, 0, 0));
+        assert!(promoted.missing_promotion().is_some());
+        promoted.cbvs.push((129, 0, 1));
+        assert!(promoted.missing_promotion().is_none());
         let pixel = (SHADOW.0, "pixel");
         let other = (ReplacementHash(42), "compute");
         let folder = |base, od: Option<u8>| Replacements {

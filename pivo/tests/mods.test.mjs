@@ -57,7 +57,7 @@ test('busy state prevents changes but leaves browsing and refresh available', ()
   assert.match(renderMods({ ...list, vise: null, mods: [] }, '', false, false), /No native mods found/)
 })
 
-const packages = ['agility', 'sdl', 'dlss', 'dlss-int8', 'dlss-rr', 'streamline', 'mfg', 'fsr', 'xess']
+const packages = ['agility', 'sdl', 'dlss', 'dlss-int8', 'dlss-rr', 'dlss-nr', 'streamline', 'mfg', 'fsr', 'xess']
   .map(id => ({ id, status: 'Verified' }))
 const settings = { upscaler: 'default', generator: 'default', generation: 'off', int8: false, rr: 'off', unlocker: false }
 test('only recommend packages needed by the selected GPU and features', () => {
@@ -71,6 +71,16 @@ test('only recommend packages needed by the selected GPU and features', () => {
   assert.equal(vendor({ vendorId: 0x1002, gpu: 'NVIDIA' }), 'amd')
   assert.equal(vendor({ gpu: 'Intel Arc' }), 'intel')
   assert.equal(vendor(), 'unknown')
+})
+test('the NR download requires opt-in, RTX 50 and active upscaling', () => {
+  const wants = (gpu, nr, upscaler) => runtimePlan(packages, { vendorId: 0x10de, gpu }, { ...settings, nr, upscaler })
+    .recommended.some(p => p.id === 'dlss-nr')
+  const card = 'NVIDIA GeForce RTX 5070 Ti'
+  assert.equal(wants(card, 'on', 'dlss'), true)
+  assert.equal(wants(card, 'on', 'fsr'), true)
+  assert.equal(wants(card, 'on', 'off'), false)
+  assert.equal(wants(card, 'default', 'dlss'), false)
+  assert.equal(wants('GeForce RTX 4070', 'on', 'dlss'), false)
 })
 test('an installed package with a mismatched hash still needs repair', () => {
   const altered = packages.map(p => ({ ...p, status: p.id === 'fsr' ? 'Installed' : p.id === 'mfg' ? 'Missing' : p.status }))

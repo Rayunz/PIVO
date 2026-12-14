@@ -1,4 +1,5 @@
-//! First-person base FOV at the title's final camera handoff, build 1.0.2.1.
+//! Gameplay FOV at the title's final camera handoff, build 1.0.2.1.
+//! The settings key retains its original first_person_fov name for existing profiles.
 //!
 //! References (MIT, no code imported): ChuangHoward902/gta6-fov-wheel,
 //! 83a740dc, README (nominal vertical FOV and lens scaling), and
@@ -85,13 +86,13 @@ impl Selection {
             }
         }
 
-        // Require actual mode 2, never the requested mode or its fallback.
+        // Use the actual gameplay view, independent of the F7 override.
         // SAFETY: the accessor returns a live view component or null. The
         // director's independent output frame was copied at 0x53af717.
         unsafe {
             if view == 0
                 || (view as *const usize).read() != base + VIEW_VTABLE
-                || ((view + VIEW_MODE) as *const u32).read() != 2
+                || ((view + VIEW_MODE) as *const u32).read() > 2
             {
                 return None;
             }
@@ -123,7 +124,7 @@ unsafe fn gameplay_lens(base: usize) -> Option<f32> {
             | selected.class as usize;
         if PREVIOUS.swap(state, Ordering::Relaxed) != state {
             tracing::info!(
-                "first-person FOV: directors={} cameras={} class={:08x} gameplay={}",
+                "gameplay FOV: directors={} cameras={} class={:08x} gameplay={}",
                 selected.directors,
                 selected.cameras,
                 selected.class,
@@ -157,9 +158,6 @@ unsafe extern "C" fn before_publish(regs: *mut Regs) {
     let Some(horizontal) = larp_hle::settings::first_person_fov() else {
         return;
     };
-    if !larp_hle::firstperson::on() {
-        return;
-    }
     let base = BASE.load(Ordering::Acquire);
     // SAFETY: callhook stores the original return slot at the end of Regs.
     let regs = unsafe { &*regs };
@@ -182,7 +180,7 @@ unsafe extern "C" fn before_publish(regs: *mut Regs) {
             let n = FRAMES.fetch_add(1, Ordering::Relaxed);
             if n < 3 || n.is_multiple_of(30) {
                 tracing::info!(
-                    "first-person FOV: frame={n} requested={horizontal} native={native:.3} input={before:.3} output={lens:.3}"
+                    "gameplay FOV: frame={n} requested={horizontal} native={native:.3} input={before:.3} output={lens:.3}"
                 );
             }
         }
@@ -214,7 +212,7 @@ pub(super) unsafe fn install(hash: &str, base: usize) {
         if unsafe { std::slice::from_raw_parts((base + rva) as *const u8, expected.len()) }
             != expected
         {
-            tracing::warn!("first-person FOV disabled: unexpected code at title+{rva:#x}");
+            tracing::warn!("gameplay FOV disabled: unexpected code at title+{rva:#x}");
             return;
         }
     }
@@ -224,9 +222,9 @@ pub(super) unsafe fn install(hash: &str, base: usize) {
     match unsafe { callhook::redirect_call(base + PUBLISH_CALL, base + PUBLISH, before_publish) } {
         Ok(()) => {
             BASE.store(base, Ordering::Release);
-            tracing::debug!("first-person FOV: camera handoff at title+{PUBLISH_CALL:#x}");
+            tracing::debug!("gameplay FOV: camera handoff at title+{PUBLISH_CALL:#x}");
         }
-        Err(e) => tracing::warn!("first-person FOV disabled: {e}"),
+        Err(e) => tracing::warn!("gameplay FOV disabled: {e}"),
     }
 }
 
@@ -276,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn requires_a_current_first_person_view_and_matching_child() {
+    fn gameplay_views_share_the_slider_but_require_a_matching_child() {
         let mut director = [0usize; 0x918 / 8];
         let mut view = [0usize; 0x100 / 8];
         director[0] = GAMEPLAY_VTABLE;
@@ -295,12 +293,19 @@ mod tests {
             // SAFETY: aligned local arrays covering all the fields above.
             unsafe { selected.lens(0, view.as_ptr() as usize) }
         };
-        for mode in [0, 1, 3] {
+        for mode in [3, u32::MAX as usize] {
             view[VIEW_MODE / 8] = mode;
             assert_eq!(read(&director, &view), None);
         }
-        view[VIEW_MODE / 8] = 2;
-        assert_eq!(read(&director, &view), Some(54.0));
+        for mode in [0, 1, 2] {
+            view[VIEW_MODE / 8] = mode;
+            let native = read(&director, &view).unwrap();
+            let mut narrow = native;
+            let mut wide = native;
+            apply(&mut narrow, native, 70.0);
+            apply(&mut wide, native, 120.0);
+            assert!(narrow < native && native < wide);
+        }
         for offset in [0, 0x238, 0x258, 0x910] {
             let mut other = director;
             other[offset / 8] = 0;

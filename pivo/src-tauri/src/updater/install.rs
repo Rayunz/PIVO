@@ -93,7 +93,21 @@ pub(super) fn unpack(file: impl Read + Seek, version: &str) -> Result<Package> {
                 && name.matches('/').count() == 1),
         "Missing PIVO shaders"
     );
+    check_shaders(&package)?;
     Ok(package)
+}
+
+fn check_shaders(package: &Package) -> Result<()> {
+    for file in crate::pcsetup::RELEASE_SHADERS {
+        let Some((stem, "cbvs" | "srvs" | "tsrvs" | "tuavs")) = file.rsplit_once('.') else {
+            continue;
+        };
+        if package.contains_key(&format!("shader-replace/{stem}.dxil")) {
+            ensure!(package.get(&format!("shader-replace/{file}")).is_some_and(|data| !data.is_empty()),
+                "Missing shader binding: {file}");
+        }
+    }
+    Ok(())
 }
 
 fn exists(path: &Path, directory: bool) -> Result<bool> {
@@ -260,6 +274,22 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optimized_shaders_require_every_binding() {
+        let mut package = Package::new();
+        for ext in ["dxil", "cbvs", "srvs", "tsrvs", "tuavs"] {
+            package.insert(format!("shader-replace/2dc364df5d3278b8.compute.{ext}"), vec![1]);
+        }
+        check_shaders(&package).unwrap();
+        for ext in ["cbvs", "srvs", "tsrvs", "tuavs"] {
+            let mut incomplete = package.clone();
+            let name = format!("shader-replace/2dc364df5d3278b8.compute.{ext}");
+            incomplete.remove(&name);
+            assert!(check_shaders(&incomplete).is_err());
+            incomplete.insert(name, vec![]);
+            assert!(check_shaders(&incomplete).is_err());
+        }
+    }
     #[test]
     fn only_package_paths_are_accepted() {
         for path in [

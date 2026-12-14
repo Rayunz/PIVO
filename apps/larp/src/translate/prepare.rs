@@ -190,10 +190,24 @@ fn scan(
     Ok((seen.len(), hashing))
 }
 
+fn settings_path(cfg: &larp_core::Config, paths: &[PathBuf]) -> PathBuf {
+    let dir = match paths {
+        [path] if path.is_dir() => Some(path),
+        _ => cfg.game_dir.as_ref(),
+    };
+    let manifest = dir
+        .and_then(|dir| std::fs::read_to_string(dir.join("MicrosoftGame.config")).ok())
+        .unwrap_or_default();
+    let mut title = larp_hle::runtime::Title::from_manifest(&manifest);
+    title.storage = cfg.data_dir.join(format!("{:08X}/storage", title.id));
+    title.settings_file()
+}
+
 pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usize>) -> Result<()> {
     let pipelines = mode != PrepareMode::Fast;
     let paths = crate::default_paths(paths)?;
     let cfg = larp_core::Config::load()?;
+    larp_hle::settings::prepare_screen_effects(&settings_path(&cfg, &paths));
     let cache_dir = cfg.cache_subdir("shaders")?;
     d3d12x::use_shader_cache(cache_dir.clone());
     d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;

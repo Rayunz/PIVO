@@ -592,8 +592,8 @@ pub(crate) struct Stage {
     /// a pipeline that used a shader replacement (`Shader::unreplaced_translated`).
     pub(crate) fallback: bool,
     /// Whether it runs its translation with nothing promoted and no
-    /// replacement (`Shader::unpromoted_translated`): its pipeline's stages
-    /// passed the root signature's size with their promoted bindings.
+    /// replacement (`Shader::unpromoted_translated`) for the NVIDIA sun-tile
+    /// guard or a pipeline layout fallback.
     pub(crate) lean: bool,
     /// What a bind reads of the stage's program ([`Plan`]).
     pub(crate) plan: Arc<Plan>,
@@ -894,6 +894,15 @@ pub(crate) struct HostPipeline {
     pub(crate) spec: Arc<super::spec::Spec>,
 }
 
+/// The sun-tile depth pass and classifier can misclassify whole 16x16 tiles
+/// with promoted bindings on NVIDIA Ada. Select the unpromoted translation
+/// before building both the binding plan and the PSO. Shader hashes are
+/// stored as lowercase BLAKE3 prefixes by `shared_shader`.
+fn nvidia_lean_compute_guard(shaders: &[Arc<Shader>], host_nvidia: bool) -> bool {
+    const SUN_TILE_HASHES: [&str; 2] = ["2f03a2df10503cef", "9991e29feaa26e3e"];
+    host_nvidia && matches!(shaders, [cs] if cs.stage == "compute" && SUN_TILE_HASHES.contains(&cs.hash.as_str()))
+}
+
 /// Logs a pipeline that gets no host pipeline, once per reason.
 fn refuse(reason: &'static str, shaders: &[Arc<Shader>]) -> Option<HostPipeline> {
     static SEEN: std::sync::Mutex<Vec<&str>> = std::sync::Mutex::new(Vec::new());
@@ -910,12 +919,19 @@ impl HostPipeline {
     /// state `g`, or for one compute shader. With `quad`, the quad mask
     /// variant of the graphics one (`super::quad_pipeline`).
     pub(crate) fn new(shaders: &[Arc<Shader>], g: Option<&GraphicsState>, quad: bool) -> Option<HostPipeline> {
-        Self::build(shaders, g, quad, false, false)
+        let lean = nvidia_lean_compute_guard(shaders, larp_shader::emit::host_nvidia());
+        if lean {
+            static LOGGED: std::sync::Once = std::sync::Once::new();
+            LOGGED.call_once(|| {
+                tracing::info!(?shaders, "NVIDIA sun-tile guard active: using unpromoted bindings");
+            });
+        }
+        Self::build(shaders, g, quad, false, lean)
     }
 
     /// With `fallback`, replaced stages run their translation instead; with
     /// `lean`, every stage including a quad mask variant runs its translation with
-    /// nothing promoted (the root budget guard's rebuild, below).
+    /// nothing promoted.
     fn build(
         shaders: &[Arc<Shader>],
         g: Option<&GraphicsState>,
@@ -2337,6 +2353,43 @@ fn root_signature(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn guard_shader(stage: &'static str, hash: &str) -> Arc<Shader> {
+        Arc::new(Shader {
+            stage,
+            hash: hash.to_owned(),
+            unpromoted: Default::default(),
+            cull: false,
+            container: Vec::new(),
+            builder_spilled: OnceLock::new(),
+            compile_started: Default::default(),
+            translated: OnceLock::new(),
+            unreplaced: OnceLock::new(),
+            quad: OnceLock::new(),
+        })
+    }
+
+    #[test]
+    fn sun_tile_compute_guard_only_applies_on_nvidia() {
+        for hash in ["2f03a2df10503cef", "9991e29feaa26e3e"] {
+            let shaders = [guard_shader("compute", hash)];
+            assert!(nvidia_lean_compute_guard(&shaders, true));
+            assert!(!nvidia_lean_compute_guard(&shaders, false));
+        }
+    }
+
+    #[test]
+    fn sun_tile_compute_guard_excludes_other_pipelines() {
+        for nvidia in [false, true] {
+            let other = [guard_shader("compute", "2f03a2df10503cee")];
+            assert!(!nvidia_lean_compute_guard(&other, nvidia));
+            for stage in ["vertex", "pixel", "mesh"] {
+                for hash in ["2f03a2df10503cef", "9991e29feaa26e3e"] {
+                    assert!(!nvidia_lean_compute_guard(&[guard_shader(stage, hash)], nvidia));
+                }
+            }
+        }
+    }
 
     fn constants(n: u32) -> D3D12_ROOT_PARAMETER1 {
         D3D12_ROOT_PARAMETER1 {

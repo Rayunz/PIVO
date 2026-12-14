@@ -33,7 +33,7 @@ fn member(raw: &str) -> Option<&str> {
                 .then_some(name);
             }
             let shader = name.strip_prefix("shader-replace/")?;
-            crate::pcsetup::release_shader_name(shader.strip_prefix("nvidia-od/").unwrap_or(shader))
+            (shader == crate::pcsetup::SHADOW_OD || crate::pcsetup::release_shader_name(shader))
                 .then_some(name)
         }
     }
@@ -98,6 +98,13 @@ pub(super) fn unpack(file: impl Read + Seek, version: &str) -> Result<Package> {
 }
 
 fn check_shaders(package: &Package) -> Result<()> {
+    for (path, bytes) in package.iter().filter(|(p, _)| p.starts_with("shader-replace/")) {
+        ensure!(!bytes.is_empty(), "Empty shader file: {path}");
+        let (stem, ext) = path.rsplit_once('.').context("Invalid shader file")?;
+        if ext != "dxil" {
+            ensure!(package.contains_key(&format!("{stem}.dxil")), "Orphaned shader declaration: {path}");
+        }
+    }
     for file in crate::pcsetup::RELEASE_SHADERS {
         let Some((stem, "cbvs" | "srvs" | "tsrvs" | "tuavs")) = file.rsplit_once('.') else {
             continue;
@@ -186,11 +193,22 @@ pub(super) fn apply(
         .prefix(".pivo-restore-")
         .tempdir_in(root)?;
     let mut files: Vec<_> = package.keys().cloned().collect();
-    // Retire only old, known package shaders. Leave unrelated files untouched.
-    for shader in crate::pcsetup::SHIPPED_SHADERS {
-        let name = format!("shader-replace/{shader}");
-        if !package.contains_key(&name) {
-            files.push(name);
+    // Move stale pack members through the same transaction as the update.
+    // Keep the quarantine outside the active folder after a successful restart.
+    let mut quarantine = None;
+    let shaders = root.join("shader-replace");
+    if package.keys().any(|p| p.starts_with("shader-replace/")) && exists(&shaders, true)? {
+        let incoming: HashSet<_> = files.iter().map(|n| n.to_ascii_lowercase()).collect();
+        for entry in fs::read_dir(&shaders)? {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().into_string() else { continue };
+            let lower = name.to_ascii_lowercase();
+            if lower != ".shader-pack-version" && !crate::pcsetup::release_shader_name(&lower) { continue; }
+            if incoming.contains(&format!("shader-replace/{lower}")) { continue; }
+            if quarantine.is_none() {
+                quarantine = Some(tempfile::Builder::new().prefix(".pivo-shaders-").tempdir_in(root)?);
+            }
+            files.push(format!("shader-replace/{name}"));
         }
     }
     files.sort_by_key(|s| match s.as_str() {
@@ -215,6 +233,8 @@ pub(super) fn apply(
             let old = if exists(&target, false)? {
                 Some(if name == LAUNCHER {
                     root.join(OLD)
+                } else if !package.contains_key(name) {
+                    quarantine.as_ref().context("Missing quarantine")?.path().join(target.file_name().unwrap())
                 } else {
                     work.path().join(format!("old-{i}"))
                 })
@@ -260,6 +280,7 @@ pub(super) fn apply(
             let _ = fs::remove_dir(path);
         }
         if !failures.is_empty() {
+            if let Some(backup) = quarantine { let _ = backup.keep(); }
             bail!(
                 "{error:#}. Restore failed: {}. Backups: {}",
                 failures.join(", "),
@@ -268,6 +289,7 @@ pub(super) fn apply(
         }
         return Err(error);
     }
+    if let Some(backup) = quarantine { let _ = backup.keep(); }
     Ok(())
 }
 
@@ -290,6 +312,24 @@ mod tests {
             assert!(check_shaders(&incomplete).is_err());
         }
     }
+    #[test]
+    fn stale_shader_files_are_restored_on_failure_and_preserved_outside_the_active_pack_on_success() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("shader-replace");
+        fs::create_dir(&dir)?;
+        let old = "0123456789abcdef.compute.srvs";
+        fs::write(dir.join(old), "old")?;
+        fs::write(dir.join("personal.txt"), "keep")?;
+        let package = Package::from([("shader-replace/aaaaaaaaaaaaaaaa.compute.dxil".to_owned(), vec![1])]);
+        assert!(apply(root.path(), package.clone(), || bail!("restart failed")).is_err());
+        assert_eq!(fs::read(dir.join(old))?, b"old");
+        apply(root.path(), package, || Ok(()))?;
+        assert!(!dir.join(old).exists());
+        assert_eq!(fs::read(dir.join("personal.txt"))?, b"keep");
+        assert!(fs::read_dir(root.path())?.flatten().any(|e| e.path().join(old).is_file()));
+        Ok(())
+    }
+
     #[test]
     fn only_package_paths_are_accepted() {
         for path in [

@@ -415,7 +415,7 @@ pub(super) fn build(
     child
         .env(
             "LARP_SUBRENDER_WORKERS",
-            launch.subrender_workers.to_string(),
+            if launch.subrender_workers == 0 { "auto".to_owned() } else { launch.subrender_workers.to_string() },
         )
         .env(
             "LARP_LAZY_PIPELINES",

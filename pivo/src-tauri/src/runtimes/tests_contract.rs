@@ -11,6 +11,12 @@ fn windows_catalog_is_ordered_and_lookup_accepts_only_exact_package_ids() {
         ("dlss-rr", "dlss", "files", "nvngx_dlssd.dll"),
         ("dlss-nr", "dlss", "pinned", "nvngx_dlssnr.dll"),
         (
+            "dlss-nr-compat",
+            "dlss-nr-compat",
+            "pinned",
+            "nvngx_dlssnr.dll",
+        ),
+        (
             "dlss-int8",
             "dlss-int8",
             "pinned",
@@ -78,19 +84,77 @@ fn windows_catalog_is_ordered_and_lookup_accepts_only_exact_package_ids() {
     }
 }
 
-#[test]
 #[cfg(windows)]
-#[ignore = "set PIVO_REMIX_ARCHIVE to the official RTX Remix 1.6.1 x64 release ZIP"]
-fn remix_installs_only_the_verified_neural_rendering_model() {
-    let archive = File::open(std::env::var_os("PIVO_REMIX_ARCHIVE").unwrap()).unwrap();
-    let root = tempfile::tempdir().unwrap();
-    let package = lookup("dlss-nr").unwrap();
-    let Source::Archive { pin: Some(pin), .. } = package.source else { panic!() };
-    let staged = extract(archive, root.path(), package.members, Some(pin)).unwrap();
-    let dir = root.path().join(package.folder);
-    commit(&dir, staged).unwrap();
-    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
-    assert!(matches!(status(root.path(), package).status, State::Verified));
+#[test]
+fn nr_packages_are_explicit_only_and_pin_distinct_members() {
+    let signed = lookup("dlss-nr").unwrap();
+    let compat = lookup("dlss-nr-compat").unwrap();
+    assert_eq!(
+        signed.members[0].in_archive,
+        "nvngx_dlssnr.dll"
+    );
+    assert_eq!(compat.members[0].in_archive, "nvngx_dlssnr.dll");
+    assert_ne!(signed.members[0].sha256, compat.members[0].sha256);
+    assert!(bulk_packages().any(|p| p.id == "dlss"));
+    for package in [signed, compat] {
+        assert!(!bulk_packages().any(|p| p.id == package.id));
+        assert_eq!(package.download_limit(), if package.id == "dlss-nr" { 557_087_446 } else { 745_405_590 });
+        assert!(package.members[0].size_limit() >= 276_162_560);
+        let temp = tempfile::tempdir().unwrap();
+        let (dir, _guard) = prepare_dir(temp.path(), package).unwrap();
+        assert!(fs::rename(&dir, temp.path().join("moved")).is_err());
+        let error = extract(std::io::Cursor::new(b"changed"), &dir, package)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("SHA-256 mismatch"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        let fixture = NamedTempFile::new_in(&dir).unwrap();
+        commit(&dir, vec![(&package.members[0], fixture)]).unwrap();
+    }
+    let int8 = lookup("dlss-int8").unwrap();
+    assert_eq!(int8.download_limit(), MAX_DOWNLOAD);
+    assert_eq!(int8.members[0].size_limit(), MAX_MEMBER);
+}
+
+#[cfg(windows)]
+#[test]
+fn nr_packages_reject_shared_directories() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    // Exercise directory identity without requiring symlink privileges.
+    let alias = Package {
+        id: "dlss-nr-compat",
+        title: "Fixture",
+        detail: "",
+        folder: "dlss/.",
+        source: NR_ARCHIVE,
+        members: lookup("dlss-nr-compat").unwrap().members,
+    };
+    fs::create_dir(root.join("dlss")).unwrap();
+    let error = prepare_dir(root, &alias).unwrap_err();
+    assert!(error.to_string().contains("separate runtime directories"));
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "set PIVO_TEST_NR_ARCHIVE and PIVO_REMIX_ARCHIVE to the two pinned ZIPs"]
+fn nr_archive_installs_only_the_selected_dll() {
+    let zip = std::env::var_os("PIVO_TEST_NR_ARCHIVE").unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for id in ["dlss-nr", "dlss-nr-compat"] {
+        let package = lookup(id).unwrap();
+        let (dir, _guard) = prepare_dir(root, package).unwrap();
+        let file = if id == "dlss-nr" {
+            File::open(std::env::var_os("PIVO_REMIX_ARCHIVE").unwrap()).unwrap()
+        } else { File::open(&zip).unwrap() };
+        let staged = extract(file, &dir, package).unwrap();
+        commit(&dir, staged).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        assert!(status(root, package).status == State::Verified);
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+    assert!(status(root, lookup("dlss-nr").unwrap()).status == State::Verified);
 }
 
 #[test]

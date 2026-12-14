@@ -111,6 +111,9 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
         Ok(config) => (config, None),
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
+    if let Ok(root) = process::runtime_dir(&config.paths.larp_exe) {
+        pcsetup::repair_bundled_promoted_sidecars(&config, &root);
+    }
     Ok(Bootstrap {
         platform: platform::capabilities(&state.base, &config),
         first_run: first_run && notice.is_none(),
@@ -681,6 +684,11 @@ fn main() {
     if platform::lease::monitor_requested() {
         platform::lease::monitor().expect("Monitoring the runner lease");
         return;
+    }
+    #[cfg(all(target_os = "linux", not(test)))]
+    if let Err(error) = platform::check_desktop() {
+        eprintln!("{error}");
+        std::process::exit(1);
     }
     // Keep the release identity in stripped ELF binaries under linker GC.
     #[cfg(target_os = "linux")]

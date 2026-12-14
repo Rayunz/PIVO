@@ -13,6 +13,13 @@ export function vendor(gpu?: Hardware): 'nvidia' | 'amd' | 'intel' | 'unknown' {
   return 'unknown'
 }
 
+export function neuralRuntime(gpu?: Hardware) {
+  if (gpu?.vendorId !== 0x10de) return undefined
+  const match = /(?:^|\s)GeForce\s+RTX\s+([2-5])0[1-9]\d(?:Ti|D)?(?:\s|$)/i.exec(gpu.gpu ?? '')
+  if (!match) return undefined
+  return match[1] === '5' ? 'dlss-nr' : 'dlss-nr-compat'
+}
+
 interface Selection {
   upscaler: string
   generator: string
@@ -34,9 +41,8 @@ export function runtimePlan(packages: Package[], gpu: Hardware | undefined, sele
   const fg = provider(selected.generator)
   const wanted = new Set(agility ? ['agility', 'sdl'] : ['sdl'])
   if (up !== 'off') wanted.add(up)
-  if (up !== 'off' && selected.nr === 'on' && rtx && /\bGeForce\s+RTX\s+50[1-9]\d(?:Ti|D)?\b/i.test(gpu?.gpu ?? '')) {
-    wanted.add('dlss-nr')
-  }
+  const nr = neuralRuntime(gpu)
+  if (nr && ['dlss', 'fsr', 'xess'].includes(up) && selected.nr === 'on') wanted.add(nr)
   if (up === 'dlss') {
     if (selected.rr === 'on') wanted.add('dlss-rr')
     if (selected.int8) wanted.add('dlss-int8')

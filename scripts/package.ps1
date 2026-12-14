@@ -58,6 +58,10 @@ try {
     Copy-Item crates/larp-ultrawide/CREDITS.txt "$folder/licenses/VI-Ultrawide-CREDITS.txt"
     Copy-Item third-party/opus-1.5.2/COPYING "$folder/licenses/opus-COPYING.txt"
     Copy-Item third-party/libdeflate-1.27/COPYING "$folder/licenses/libdeflate-COPYING.txt"
+    foreach ($notice in 'LICENSE-MIT','LICENSE-bcdec','LICENSE-gta6x','THIRD_PARTY_NOTICES.md') {
+        $label = $notice.Replace('_','-').Replace('.md','')
+        Copy-Item "third-party/fast-bcpack-0.2.0/$notice" "$folder/licenses/fast-bcpack-$label.txt"
+    }
     [IO.File]::WriteAllText("$folder/pivo-portable.txt", 'portable')
     [IO.Compression.ZipFile]::CreateFromDirectory($folder, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true)
     Remove-Item -LiteralPath $stage -Recurse -Force

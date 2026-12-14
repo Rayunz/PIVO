@@ -67,9 +67,9 @@ fn play() -> Env {
         ("LARP_MNK_BINDINGS", "@/game $ 雪/bindings.ini"),
         ("LARP_OVERLAY_THEME", "ember"),
         ("LARP_PERF_OVERLAY", "0"),
-        ("LARP_SUBRENDER_WORKERS", "5"),
+        ("LARP_SUBRENDER_WORKERS", "auto"),
         ("LARP_BCPACK_BC7", "fast"),
-        ("LARP_THIN_LARGEST_FIRST", "0"),
+        ("LARP_THIN_LARGEST_FIRST", "1"),
     ]);
     env
 }

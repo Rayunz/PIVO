@@ -3,6 +3,7 @@ import { presetOverrides, upscalingPresetLabel } from '../../graphics-presets'
 import { t } from '../../i18n'
 import { getFieldDimState, isBusyProcess, isNvidiaGpu, settingValue, tx } from '../../render'
 import { state } from '../../state'
+import { neuralRuntime } from '../../runtimePlan'
 import { esc } from '../../ui'
 
 function renderUpscalingPreset(): string {
@@ -26,7 +27,7 @@ function renderDlssRuntimeCallouts(): string {
   const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
   const features = [
     { enabled: wantsXess, id: 'xess', label: 'Intel XeSS 3.0.2' },
-    { enabled: !getFieldDimState('neural_rendering_scale').disabled, id: 'dlss-nr', label: t('Neural Rendering (DLSS 5)') },
+    { enabled: !getFieldDimState('neural_rendering_scale').disabled, id: neuralRuntime(state.hardware) ?? '', label: t('Neural Rendering (DLSS 5)') },
     { enabled: dlssAvailable && settingValue('ray_reconstruction') === 'on', id: 'dlss-rr', label: t('DLSS Ray Reconstruction') },
     { enabled: dlssAvailable && state.config.launch.dlssInt8 !== 'off', id: 'dlss-int8', label: t('DLSS INT8 Accelerator') },
   ]

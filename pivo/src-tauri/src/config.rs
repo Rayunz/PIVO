@@ -133,9 +133,9 @@ impl Default for LaunchOptions {
             dlss_int8: "off".into(),
             rt: "hardware".into(),
             mip_bias: None,
-            subrender_workers: 5,
+            subrender_workers: 0,
             fast_bc7: true,
-            largest_first: false,
+            largest_first: true,
             anisotropy_16x: false,
             lazy_pipelines: false,
             prepare_mode: "full".into(),
@@ -252,7 +252,7 @@ impl Config {
                     .and_then(|exe| exe.parent().map(Path::to_owned));
                 let mut dirty = crate::platform::migrate_core(&mut config.paths, beside.as_deref());
                 let clamped = config.launch.subrender_workers.clamp(5, 8);
-                if clamped != config.launch.subrender_workers {
+                if config.launch.subrender_workers != 0 && clamped != config.launch.subrender_workers {
                     config.launch.subrender_workers = clamped;
                     dirty = true;
                 }
@@ -351,8 +351,8 @@ impl Config {
             "Choose a supported shader preparation mode"
         );
         ensure!(
-            (5..=8).contains(&options.subrender_workers),
-            "Subrender workers must be between 5 and 8"
+            options.subrender_workers == 0 || (5..=8).contains(&options.subrender_workers),
+            "Subrender workers must be automatic or between 5 and 8"
         );
         for (label, value) in [
             ("Stream budget", options.stream_budget),

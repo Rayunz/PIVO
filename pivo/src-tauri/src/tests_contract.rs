@@ -81,7 +81,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "streamBudget": null, "cardBudget": null, "keptMipsMb": null,
             "ultimateEdition": false, "viceCityPack": false,
             "dlssPreset": "default", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
-            "subrenderWorkers": 5, "anisotropy16x": false, "fastBc7": true, "largestFirst": false, "lazyPipelines": false, "prepareMode": "full",
+            "subrenderWorkers": 0, "anisotropy16x": false, "fastBc7": true, "largestFirst": true, "lazyPipelines": false, "prepareMode": "full",
             "perfOverlay": false, "hidePipelineBanner": false, "autoMinimize": true,
             "gameLanguage": "auto", "ultrawide": false, "disableNativeMods": false,
             "allowTearing": true, "vsync": false, "asyncCompute": true,
@@ -214,7 +214,7 @@ fn migration_prefers_legacy_sibling_and_persists_repairs() {
     assert!(config::migrate_core_exe(&mut paths, Some(root)));
     assert_eq!(paths.larp_exe, root.join("pivo.exe"));
 
-    for (workers, clamped) in [(1, 5), (99, 8)] {
+    for (workers, clamped) in [(0, 0), (1, 5), (99, 8)] {
         fs::write(
             &file,
             json!({

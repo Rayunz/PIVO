@@ -280,6 +280,14 @@ mod tests {
     }
 
     #[test]
+    fn worker_count_tracks_the_frame_pool() {
+        for (logical, n) in [(8,6), (12,6), (14,7), (16,8), (32,8)] {
+            assert_eq!(default_workers(8, logical), Some(n));
+        }
+        assert_eq!(default_workers(5,16), None);
+    }
+
+    #[test]
     fn asked_with_respects_auto_and_explicit_async_compute() {
         // `auto` chooses 5 (None) when async compute is active, 8 when disabled or one-queue.
         assert_eq!(asked_with(8, Some("auto"), None, None), None);
@@ -830,6 +838,21 @@ fn asked_with(
     }
 }
 
+/// Default recording-thread count when `LARP_SUBRENDER_WORKERS` is unset.
+///
+/// Scales with half the effective title/frame logical processors (`6` on 6C/12T
+/// or 6P+8E bound pools, `7` on 14T, `8` on 8C/16T+): avoids oversubscribing
+/// 6 physical cores with 8 recording threads alongside 6 deferred-list
+/// translators and trims added-slot thunk/setter-replay work from 3 threads
+/// down to 1, while staying above [`BUILT`] (`5`) so the title's async-compute
+/// switch remains unchanged unless the user explicitly asks for `5`.
+fn default_workers(most: usize, logical_frame_threads: usize) -> Option<usize> {
+    if most <= BUILT {
+        return None;
+    }
+    Some((logical_frame_threads / 2).clamp(BUILT + 1, most))
+}
+
 /// The recording threads to run, if more than the build's: what
 /// `LARP_SUBRENDER_WORKERS` asks for (`5..=8` or `auto`), else `most`
 /// (or `5` when `LARP_ASYNC_COMPUTE=1` is explicitly set).
@@ -837,7 +860,10 @@ fn asked(most: usize) -> Option<usize> {
     let workers = std::env::var("LARP_SUBRENDER_WORKERS").ok();
     let async_env = std::env::var("LARP_ASYNC_COMPUTE").ok();
     let one_q = std::env::var("LARP_ONE_QUEUE").ok();
-    let chosen = asked_with(most, workers.as_deref(), async_env.as_deref(), one_q.as_deref());
+    let mut chosen = asked_with(most, workers.as_deref(), async_env.as_deref(), one_q.as_deref());
+    if chosen.is_some() && workers.as_deref().is_none_or(|s| s.trim().parse::<usize>().is_err()) {
+        chosen = default_workers(most, larp_hle::modules::placement::effective_frame_threads());
+    }
     if let Some(n) = chosen
         && async_compute_active(async_env.as_deref(), one_q.as_deref())
     {

@@ -57,7 +57,7 @@ test('busy state prevents changes but leaves browsing and refresh available', ()
   assert.match(renderMods({ ...list, vise: null, mods: [] }, '', false, false), /No native mods found/)
 })
 
-const packages = ['agility', 'sdl', 'dlss', 'dlss-int8', 'dlss-rr', 'dlss-nr', 'streamline', 'mfg', 'fsr', 'xess']
+const packages = ['agility', 'sdl', 'dlss', 'dlss-int8', 'dlss-rr', 'dlss-nr', 'dlss-nr-compat', 'streamline', 'mfg', 'fsr', 'xess']
   .map(id => ({ id, status: 'Verified' }))
 const settings = { upscaler: 'default', generator: 'default', generation: 'off', int8: false, rr: 'off', unlocker: false }
 test('only recommend packages needed by the selected GPU and features', () => {
@@ -72,7 +72,7 @@ test('only recommend packages needed by the selected GPU and features', () => {
   assert.equal(vendor({ gpu: 'Intel Arc' }), 'intel')
   assert.equal(vendor(), 'unknown')
 })
-test('the NR download requires opt-in, RTX 50 and active upscaling', () => {
+test('only recommend the matching neural runtime with opt-in and active upscaling', () => {
   const wants = (gpu, nr, upscaler) => runtimePlan(packages, { vendorId: 0x10de, gpu }, { ...settings, nr, upscaler })
     .recommended.some(p => p.id === 'dlss-nr')
   const card = 'NVIDIA GeForce RTX 5070 Ti'
@@ -81,6 +81,11 @@ test('the NR download requires opt-in, RTX 50 and active upscaling', () => {
   assert.equal(wants(card, 'on', 'off'), false)
   assert.equal(wants(card, 'default', 'dlss'), false)
   assert.equal(wants('GeForce RTX 4070', 'on', 'dlss'), false)
+  for (const gpu of ['GeForce RTX 2080Ti', 'GeForce RTX 3070 Laptop GPU', 'GeForce RTX 4090 D', card]) {
+    const selected = runtimePlan(packages, { vendorId: 0x10de, gpu }, { ...settings, nr: 'on' })
+    assert.deepEqual(selected.recommended.filter(p => p.id.startsWith('dlss-nr')).map(p => p.id),
+      [gpu === card ? 'dlss-nr' : 'dlss-nr-compat'])
+  }
 })
 test('an installed package with a mismatched hash still needs repair', () => {
   const altered = packages.map(p => ({ ...p, status: p.id === 'fsr' ? 'Installed' : p.id === 'mfg' ? 'Missing' : p.status }))

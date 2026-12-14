@@ -267,6 +267,15 @@ impl Runner {
                 "TrueKeys files detected. Selected game-window mouse input for this launch (LARP_MOUSE_RAW_THREAD=0).",
             );
         }
+        if matches!(kind, Kind::Play | Kind::Shaders) {
+            let check = crate::pcsetup::check_shader_replace(config, root);
+            if config.paths.shader_replace.as_os_str().is_empty()
+                && check.status != crate::pcsetup::Status::Ok
+            {
+                anyhow::bail!("{}", check.detail);
+            }
+            warn_foreign_shaders(config, root, output);
+        }
         match kind {
             Kind::Play => {
                 let bindings = &config.paths.bindings;
@@ -276,13 +285,11 @@ impl Runner {
                         bindings.display()
                     ));
                 }
-                warn_foreign_shaders(config, root, output);
                 if nvidia {
                     ensure_nvprofile(&config.paths.larp_exe, root, output);
                 }
             }
-            Kind::Shaders => warn_foreign_shaders(config, root, output),
-            Kind::Profile => {}
+            Kind::Shaders | Kind::Profile => {}
         };
         let report = self.execute(
             first,

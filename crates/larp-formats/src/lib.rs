@@ -7,6 +7,10 @@
 
 pub mod abc;
 pub mod bcpack;
+#[allow(dead_code)]
+mod legacy {
+    pub mod bcpack;
+}
 pub mod gfx;
 pub mod texture;
 pub mod xma;

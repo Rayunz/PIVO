@@ -50,7 +50,8 @@ fn windows_check_ids_and_fix_metadata() {
             ),
             ("hags", Warn, Some("Turn on"), true, true),
             ("gamefiles", Bad, None, false, false),
-            ("shaders", Bad, Some("Remove foreign shaders"), false, false),
+            // Removing the foreign file would leave an empty installation.
+            ("shaders", Bad, None, false, false),
             ("remappers", Warn, None, false, false),
             ("overlays", Warn, None, false, false),
             ("memory", Warn, None, false, false),

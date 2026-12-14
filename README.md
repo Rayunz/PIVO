@@ -1,5 +1,7 @@
 # PIVO от Rayun
 
+**PIVO — неофициальный форк [VODKA](https://github.com/skuza-oss/vodka) от skuza и участников проекта.** Rayun самостоятельно поддерживает эту сборку. Вопросы и сообщения об ошибках PIVO направляйте в [Issues этого репозитория](https://github.com/Rayunz/PIVO/issues).
+
 Лаунчер и среда запуска для Windows x64. Одна сборка для разных конфигураций ПК с настройками графики, управлением, статистикой кадров и подготовкой шейдеров.
 
 **[Скачать PIVO для Windows x64](https://github.com/Rayunz/PIVO/releases/latest/download/PIVO-win64.zip)** · [Все версии](https://github.com/Rayunz/PIVO/releases) · [Сообщить о проблеме](https://github.com/Rayunz/PIVO/issues)
@@ -46,6 +48,8 @@ The script writes `release/PIVO-win64.zip` and its SHA-256 checksum. Extract the
 
 ## Авторы и лицензия
 
-PIVO от Rayun основан на Whiskey 0.1.1 (frizzynero и участники проекта) и [VODKA](https://github.com/skuza-oss/vodka) на базе LARP. В версии 0.1.2 использованы изменения [VODKA 0.7.1](https://github.com/skuza-oss/vodka/tree/0585b4086b34ce767e0e2e16274ddab240ceba9a) для DirectStorage, BCPack и кэша конвейеров, а также [SHADDER v10](https://github.com/shadder6/SHADDER/tree/e138276) для работы с видеопамятью и декодирования BC7 из LarpCeption. Дополнительные сведения об авторах сохранены в исходниках.
+Интерфейс PIVO адаптирован из VODKA 0.7.0. Ядро основано на Whiskey 0.1.1 (frizzynero и участники проекта), которая использует VODKA 0.7.0 на базе LARP.
+
+В версии 0.1.2 использованы изменения [VODKA 0.7.1](https://github.com/skuza-oss/vodka/tree/0585b4086b34ce767e0e2e16274ddab240ceba9a) для DirectStorage, BCPack и кэша конвейеров, а также [SHADDER v10](https://github.com/shadder6/SHADDER/tree/e138276) для работы с видеопамятью и декодирования BC7 из LarpCeption. Дополнительные сведения об авторах сохранены в исходниках.
 
 Исходный код распространяется по [GPL-3.0](LICENSE). У сторонних библиотек и шрифтов свои лицензии. Тексты лицензий входят в архив.

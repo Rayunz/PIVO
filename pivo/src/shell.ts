@@ -664,6 +664,7 @@ function mountShell(): void {
   app.innerHTML = `
     <div class="app-frame" id="app-frame">
       <div class="titlebar" data-tauri-drag-region>
+        <span class="visual-caption" data-tauri-drag-region aria-hidden="true">PIVO <span>0.1.7 · ${tx('Visual edition')}</span></span>
         <div class="win-controls" role="group" aria-label="${tx('Window controls')}">
           <button type="button" class="win-btn" data-action="win-min" title="${tx('Minimize')}" aria-label="${tx('Minimize window')}">${icons.winMin}</button>
           <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="${tx('Maximize')}" aria-label="${tx('Maximize window')}">${icons.winMax}</button>
@@ -674,6 +675,7 @@ function mountShell(): void {
       <div class="shell">
         <aside class="rail" aria-label="${tx('Launcher navigation')}">
           <div class="wordmark" data-tauri-drag-region aria-label="PIVO ${tx('by Rayun')}">
+            <span class="wordmark-palm" data-tauri-drag-region aria-hidden="true"></span>
             <span class="wordmark-name" data-tauri-drag-region>PIVO</span>
             <span class="wordmark-by" data-tauri-drag-region>${tx('by Rayun')}</span>
           </div>

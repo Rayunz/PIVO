@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="600" y1="0" x2="600" y2="360" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#332043"/>
+      <stop offset=".52" stop-color="#b34c88"/>
+      <stop offset=".8" stop-color="#f4a18f"/>
+      <stop offset="1" stop-color="#ffca9a"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="180" x2="980" y2="180" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1c132e"/>
+      <stop offset=".34" stop-color="#1c132e" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#1c132e" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="800" y1="265" x2="800" y2="360" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6e4f81"/>
+      <stop offset="1" stop-color="#1c2339"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="840" y1="52" x2="840" y2="254" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe4b6"/>
+      <stop offset="1" stop-color="#ffb8a4"/>
+    </linearGradient>
+    <mask id="sun-lines">
+      <circle cx="840" cy="155" r="104" fill="#fff"/>
+      <path d="M720 192H960M720 207H960M720 225H960M720 246H960" stroke="#000" stroke-width="6"/>
+    </mask>
+    <path id="frond" d="M0 0C-18-31-60-46-104-29C-74-31-33-15 0 0Z"/>
+    <g id="crown" fill="currentColor">
+      <use href="#frond"/>
+      <use href="#frond" transform="rotate(38)"/>
+      <use href="#frond" transform="rotate(76)"/>
+      <use href="#frond" transform="rotate(118)"/>
+      <use href="#frond" transform="rotate(165)"/>
+      <use href="#frond" transform="rotate(210)"/>
+      <use href="#frond" transform="rotate(255)"/>
+      <use href="#frond" transform="rotate(305)"/>
+    </g>
+    <g id="palm" fill="currentColor">
+      <path d="M-2 2C7 68 4 153-15 246H7C18 150 14 61 3 0Z"/>
+      <use href="#crown"/>
+      <circle r="6"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1200V360H0Z"/>
+  <circle cx="840" cy="155" r="104" fill="url(#sun)" mask="url(#sun-lines)"/>
+  <path d="M0 266H1200V360H0Z" fill="url(#sea)"/>
+  <path d="M640 278H1030M706 287H970M751 300H927M714 318H958M758 338H900" stroke="#f9b8bd" stroke-opacity=".32" stroke-width="2"/>
+  <path d="M0 273H580V238H598V214H620V238H637V202H657V196H665V202H685V241H710V225H739V257H785V244H816V230H836V267H935V252H950V224H968V205H989V224H1004V246H1023V260H1060V231H1072V219H1093V232H1110V199H1139V247H1164V226H1200V283H0Z" fill="#332541"/>
+  <path d="M650 214V241M674 216V244M977 233V255M988 233V255M1120 210V239M1130 210V239" stroke="#f9b8bd" stroke-opacity=".35" stroke-width="3" stroke-dasharray="3 6"/>
+  <g color="#32213f" opacity=".68">
+    <use href="#palm" transform="translate(646 156) scale(.54)"/>
+    <use href="#palm" transform="translate(992 159) scale(.58) rotate(8)"/>
+  </g>
+  <path d="M0 346C330 304 491 336 691 348C899 363 1090 302 1200 306V360H0Z" fill="#191629"/>
+  <g color="#171327">
+    <use href="#palm" transform="translate(1108 92) rotate(8) scale(1.28)"/>
+    <use href="#palm" transform="translate(1188 178) rotate(-14) scale(.92)"/>
+    <use href="#palm" transform="translate(52 142) rotate(-12) scale(1.04)"/>
+  </g>
+  <path d="M970 83Q986 71 1000 82Q1013 71 1027 78M604 89Q614 81 625 88Q635 80 647 86" stroke="#39233f" stroke-width="2" stroke-linecap="round"/>
+  <path fill="url(#shade)" d="M0 0H1200V360H0Z"/>
+</svg>

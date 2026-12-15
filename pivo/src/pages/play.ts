@@ -259,6 +259,15 @@ function renderPlay(): string {
       <section id="crash-card" tabindex="-1" aria-labelledby="crash-title" hidden></section>
       ${setup ? renderFirstRunSetup() : ''}
       <div class="update-banner" id="update-banner" role="region" aria-label="${tx('PIVO update')}" hidden></div>
+      <div class="vice-banner" aria-hidden="true">
+        <div class="vice-banner-copy">
+          <span class="vice-eyebrow">${tx('RAYUN PRESENTS / VISUAL EDITION')}</span>
+          <span class="vice-title">PIVO<span class="vice-title-dot">.</span></span>
+          <span class="vice-tagline">${tx('SUNSET STREETS. NEON NIGHTS.')}</span>
+        </div>
+        <span class="vice-numeral">VI</span>
+        <span class="vice-edition">0.1.7 <span>${tx('VISUAL')}</span></span>
+      </div>
       <div class="callout" id="shader-result" hidden>
         <p class="callout-text" id="shader-result-text" role="status"></p>
         <button type="button" class="btn sm ghost" data-action="dismiss-shader-result">${tx('Dismiss')}</button>
